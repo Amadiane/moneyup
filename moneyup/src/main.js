@@ -13,9 +13,9 @@ app.innerHTML = `
   <header class="header">
     <div class="container header__inner">
       <a href="/" class="brand">
-        <img src="/logo-moneyup.jpg" alt="MoneyUp Transfert" class="brand__logo" />
+        <img src="/logo-moneyup.jpg" alt="MoneyUp Transfert" class="brand__logo" id="brand-logo" />
         <span class="brand__text">
-          <strong>MONEY<span class="accent">UP</span></strong>
+          <strong id="brand-nom">MONEY<span class="accent">UP</span></strong>
           <small>Transfert d'argent · Simulateur</small>
         </span>
       </a>
@@ -29,7 +29,7 @@ app.innerHTML = `
       <h1>Combien allez-vous envoyer ou recevoir ?</h1>
       <p class="hero__text">
         Choisissez <strong>le pays</strong>, <strong>le sens du transfert</strong> et <strong>le montant</strong>.
-        Notre simulateur estime la conversion selon les <strong>paramètres MoneyUp</strong> affichés.
+        Notre simulateur estime la conversion selon les <strong>paramètres <span class="nom-reseau">MoneyUp</span></strong> affichés.
       </p>
     </section>
 
@@ -40,7 +40,7 @@ app.innerHTML = `
 
   <footer class="footer">
     <div class="container footer__inner">
-      <span><strong>MONEYUP</strong> · Votre transfert, notre priorité.</span>
+      <span><strong id="pied-nom">MONEYUP</strong> · Votre transfert, notre priorité.</span>
       <span>Simulateur informatif · Aucun transfert n'est déclenché sur cette page.</span>
     </div>
   </footer>

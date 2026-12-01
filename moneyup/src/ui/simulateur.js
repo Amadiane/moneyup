@@ -9,7 +9,7 @@
 
 import { simuler } from '../engine/simulateur.js';
 import { formatMontant, libelleDevise, texteTaux } from './format.js';
-import { construireMessage, lienWhatsApp } from './whatsapp.js';
+import { construireMessage, lienWhatsApp, numeroWhatsApp } from './whatsapp.js';
 import { verifierCodePromo } from '../config/promo.js';
 
 // ---- petits morceaux de HTML réutilisables ----
@@ -35,8 +35,14 @@ export function monterSimulateur(conteneur, config) {
   // ---------------------------------------------------------
   // ÉTAT : les choix actuels du client
   // ---------------------------------------------------------
+  const reseauDuPays = (p) => p?.reseau ?? 'moneyup';
+  // Réseaux qui ont au moins un pays actif (MoneyUp, MTO…)
+  const reseaux = (config.reseaux ?? []).filter((r) => config.pays.some((p) => reseauDuPays(p) === r.id));
+
   const etat = {
+    reseau: 'moneyup',   // onglet affiché par défaut
     paysId: config.pays[0].id,
+    moyenId: null,       // réseau mobile money (Orange Money, Wave…), null = le premier
     sens: 'depuisMaroc',
     deviseSaisie: 'MAD',
     montant: '1000',
@@ -44,7 +50,10 @@ export function monterSimulateur(conteneur, config) {
     promo: null, // code promo vérifié (jamais recopié dans le lien de partage)
   };
   lireLien(etat, config);
+  etat.reseau = reseauDuPays(config.pays.find((p) => p.id === etat.paysId));
 
+  const reseauActuel = () => reseaux.find((r) => r.id === etat.reseau) ?? { id: 'moneyup', nom: 'MoneyUp' };
+  const paysDuReseau = () => config.pays.filter((p) => reseauDuPays(p) === etat.reseau);
   const paysActuel = () => config.pays.find((p) => p.id === etat.paysId);
   // [devise d'envoi, devise de réception]
   const devisesCorridor = () => {
@@ -63,6 +72,11 @@ export function monterSimulateur(conteneur, config) {
       <form class="carte simu__form" novalidate>
         <h2 class="carte__titre">Configurez votre transfert</h2>
 
+        <div class="champ" id="champ-reseau">
+          <span class="champ__label">Service</span>
+          <div class="choix choix--reseaux" id="choix-reseau"></div>
+        </div>
+
         <div class="champ">
           <span class="champ__label">Pays concerné</span>
           <div class="choix choix--pays" id="choix-pays"></div>
@@ -72,6 +86,11 @@ export function monterSimulateur(conteneur, config) {
           <span class="champ__label">Sens du transfert</span>
           <div class="choix choix--2" id="choix-sens"></div>
           <p class="champ__aide" id="aide-sens"></p>
+        </div>
+
+        <div class="champ" id="champ-moyen">
+          <span class="champ__label">Réseau mobile money</span>
+          <div class="choix choix--2" id="choix-moyen"></div>
         </div>
 
         <div class="champ">
@@ -91,7 +110,7 @@ export function monterSimulateur(conteneur, config) {
           <p class="champ__aide" id="aide-frais"></p>
         </div>
 
-        <div class="champ">
+        <div class="champ" id="champ-promo">
           <label class="champ__label" for="code-promo">Code promo <span class="facultatif">(facultatif)</span></label>
           <div class="promo">
             <input id="code-promo" name="code-promo" class="promo__input" type="text" maxlength="30"
@@ -105,7 +124,7 @@ export function monterSimulateur(conteneur, config) {
       <aside class="simu__resultat">
         <h2 class="carte__titre">Estimation de votre transfert</h2>
         <div id="resultat" aria-live="polite"></div>
-        <p class="avertissement">${esc(config.parametres.messageAvertissement)}</p>
+        <p class="avertissement" id="avertissement"></p>
       </aside>
     </div>`;
 
@@ -122,7 +141,16 @@ export function monterSimulateur(conteneur, config) {
     const p = paysActuel();
     const [envoi, recu] = devisesCorridor();
 
-    $('#choix-pays').innerHTML = config.pays
+    // Onglets MoneyUp | MTO (masqués s'il n'y a qu'un réseau)
+    $('#champ-reseau').hidden = reseaux.length < 2;
+    $('#choix-reseau').innerHTML = reseaux
+      .map((r) => bouton('reseau', r.id, r.id === etat.reseau,
+        r.logoTexte
+          ? `<img class="logo-reseau logo-reseau--seul" src="${r.logo}" alt="${esc(r.nom)}" />`
+          : `<img class="logo-reseau" src="${r.logo}" alt="" /><span>${esc(r.nom)}</span>`))
+      .join('');
+
+    $('#choix-pays').innerHTML = paysDuReseau()
       .map((pays) => bouton('paysId', pays.id, pays.id === etat.paysId, `${drapeau(pays.id)}<span>${pays.nom}</span>`))
       .join('');
 
@@ -130,7 +158,16 @@ export function monterSimulateur(conteneur, config) {
       bouton('sens', 'depuisMaroc', etat.sens === 'depuisMaroc', "J'envoie de l'argent", !p.corridors.depuisMaroc?.actif) +
       bouton('sens', 'versMaroc', etat.sens === 'versMaroc', "Je reçois de l'argent", !p.corridors.versMaroc?.actif);
 
-    const moyen = p.corridors[etat.sens]?.moyenPaiement;
+    // Réseau mobile money : boutons s'il y a un choix, simple mention sinon
+    const moyens = p.corridors[etat.sens]?.moyens ?? [];
+    const moyenChoisi = moyens.find((m) => m.id === etat.moyenId) ?? moyens[0];
+    $('#champ-moyen').hidden = moyens.length === 0;
+    $('#choix-moyen').className = `choix ${moyens.length > 1 ? 'choix--2' : ''}`;
+    $('#choix-moyen').innerHTML = moyens
+      .map((m) => bouton('moyenId', m.id, m.id === moyenChoisi?.id, esc(m.nom), moyens.length === 1))
+      .join('') + (moyens.length === 1 ? `<p class="champ__aide">Seul réseau disponible pour ${esc(p.nom)}.</p>` : '');
+
+    const moyen = moyenChoisi?.nom ?? p.corridors[etat.sens]?.moyenPaiement;
     $('#aide-sens').textContent =
       (etat.sens === 'depuisMaroc' ? `Depuis le Maroc vers ${p.nom}` : `Depuis ${p.nom} vers le Maroc`) +
       (moyen ? ` · via ${moyen}` : '');
@@ -145,7 +182,13 @@ export function monterSimulateur(conteneur, config) {
     $('#label-montant').textContent = `Montant envoyé (en ${libelleDevise(etat.deviseSaisie)})`;
     $('#aide-montant').textContent = saisitEnvoi
       ? 'Saisissez le montant dans votre devise.'
-      : `Converti en ${libelleDevise(envoi)} au taux MoneyUp, puis les frais sont appliqués.`;
+      : `Converti en ${libelleDevise(envoi)} au taux ${reseauActuel().nom}, puis les frais sont appliqués.`;
+
+    // Codes promo : MoneyUp uniquement (demande du client)
+    $('#champ-promo').hidden = etat.reseau !== 'moneyup';
+    // Message d'avertissement au nom du réseau affiché
+    $('#avertissement').textContent = config.parametres.messageAvertissement.replace(/MoneyUp/g, reseauActuel().nom);
+    appliquerTheme(reseauActuel());
 
     $('#choix-mode').innerHTML =
       bouton('modeFrais', 'deduit', etat.modeFrais === 'deduit', 'Déduits du montant') +
@@ -211,7 +254,7 @@ export function monterSimulateur(conteneur, config) {
       ...r.fraisRecu.map((f) => frais(f, rec)),
     ];
     if (r.modeFrais === 'ajoute' && r.fraisRecuPayesEnEnvoi > 0) {
-      lignes.push(ligne('Frais de retrait réglés par vous', '+ ' + fm(r.fraisRecuPayesEnEnvoi, env), 'ligne--frais'));
+      lignes.push(ligne('Frais opérateur réglés par vous', '+ ' + fm(r.fraisRecuPayesEnEnvoi, env), 'ligne--frais'));
     }
 
     const note = r.modeFrais === 'deduit'
@@ -241,7 +284,7 @@ export function monterSimulateur(conteneur, config) {
   // Masqué si aucun numéro n'est configuré.
   // ---------------------------------------------------------
   function boutonWhatsApp(r) {
-    const numero = config.parametres.whatsapp;
+    const numero = numeroWhatsApp(r, config); // MoneyUp ou MTO
     if (!numero) return '';
     const lien = lienWhatsApp(numero, construireMessage(r, config));
     return `
@@ -262,8 +305,19 @@ export function monterSimulateur(conteneur, config) {
     const { champ, valeur } = btn.dataset;
     etat[champ] = valeur;
 
-    // nouveau pays ou nouveau sens : on revient à la devise d'envoi
-    if (champ === 'paysId' || champ === 'sens') {
+    // Changement d'onglet : premier pays du réseau ; pas de code promo hors MoneyUp
+    if (champ === 'reseau') {
+      etat.paysId = paysDuReseau()[0].id;
+      etat.sens = 'depuisMaroc';
+      if (etat.reseau !== 'moneyup') {
+        etat.promo = null;
+        $('#code-promo').value = '';
+      }
+    }
+
+    // nouveau réseau, pays ou sens : devise d'envoi et premier réseau mobile
+    if (champ === 'reseau' || champ === 'paysId' || champ === 'sens') {
+      etat.moyenId = null;
       const p = paysActuel();
       if (!p.corridors[etat.sens]?.actif) {
         etat.sens = etat.sens === 'depuisMaroc' ? 'versMaroc' : 'depuisMaroc';
@@ -332,6 +386,7 @@ export function monterSimulateur(conteneur, config) {
 
     // On place le simulateur sur le pays (et le sens) du code
     etat.promo = promo;
+    etat.reseau = reseauDuPays(pays);
     $('#code-promo').value = promo.code;
     if (etat.paysId !== pays.id || (promo.sens !== 'tous' && etat.sens !== promo.sens)) {
       etat.paysId = pays.id;
@@ -390,6 +445,31 @@ export function monterSimulateur(conteneur, config) {
 }
 
 // =========================================================
+// THÈME DU RÉSEAU
+// ---------------------------------------------------------
+// <html data-reseau="mto"> : style.css remplace alors le vert et l'or
+// de MoneyUp par le bleu et l'orange de MTO. L'en-tête et le pied de
+// page prennent le logo et le nom du réseau.
+// =========================================================
+function appliquerTheme(reseau) {
+  document.documentElement.dataset.reseau = reseau.id;
+  const logo = document.querySelector('#brand-logo');
+  if (logo && logo.getAttribute('src') !== reseau.logo) {
+    logo.src = reseau.logo;
+    logo.alt = reseau.nom;
+  }
+  logo?.classList.toggle('brand__logo--large', reseau.id !== 'moneyup');
+  const nom = document.querySelector('#brand-nom');
+  if (nom) {
+    nom.innerHTML = reseau.id === 'moneyup' ? 'MONEY<span class="accent">UP</span>' : esc(reseau.nom.toUpperCase());
+    nom.hidden = Boolean(reseau.logoTexte); // le logo MTO affiche déjà « MTO »
+  }
+  document.querySelectorAll('.nom-reseau').forEach((el) => (el.textContent = reseau.nom));
+  const pied = document.querySelector('#pied-nom');
+  if (pied) pied.textContent = reseau.nom.toUpperCase();
+}
+
+// =========================================================
 // LIEN DE PARTAGE
 // ---------------------------------------------------------
 // Les choix sont recopiés dans l'adresse de la page, ex. :
@@ -401,7 +481,9 @@ const SENS_LIEN = { envoi: 'depuisMaroc', reception: 'versMaroc' };
 
 function lireLien(etat, config) {
   const q = new URLSearchParams(location.search);
-  const pays = config.pays.find((p) => p.id === q.get('pays'));
+  // ?reseau=mto sans pays : premier pays MTO
+  const pays = config.pays.find((p) => p.id === q.get('pays'))
+    ?? config.pays.find((p) => q.get('reseau') && (p.reseau ?? 'moneyup') === q.get('reseau'));
   if (!pays) return;
   etat.paysId = pays.id;
 
@@ -415,16 +497,19 @@ function lireLien(etat, config) {
 
   if (q.get('montant')) etat.montant = q.get('montant').slice(0, 20);
   if (['deduit', 'ajoute'].includes(q.get('frais'))) etat.modeFrais = q.get('frais');
+  if (q.get('moyen')) etat.moyenId = q.get('moyen').slice(0, 20); // vérifié par le moteur
 }
 
 function ecrireLien(etat) {
   const q = new URLSearchParams({
+    reseau: etat.reseau,
     pays: etat.paysId,
     sens: etat.sens === 'depuisMaroc' ? 'envoi' : 'reception',
     devise: etat.deviseSaisie,
     montant: etat.montant,
     frais: etat.modeFrais,
   });
+  if (etat.moyenId) q.set('moyen', etat.moyenId);
   // replaceState change l'adresse SANS recharger la page ni remplir l'historique
   history.replaceState(null, '', `?${q}`);
 }

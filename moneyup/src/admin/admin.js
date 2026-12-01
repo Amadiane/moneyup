@@ -153,13 +153,14 @@ async function ouvrirEspace() {
 // =========================================================
 
 // Champs génériques. "type" sert à convertir la saisie : nombre, texte ou case à cocher.
-function champNombre(chemin, valeur, { suffixe = '', lectureSeule = false, label = '' } = {}) {
+function champNombre(chemin, valeur, { suffixe = '', lectureSeule = false, label = '', placeholder = '', aria = '' } = {}) {
   return `
     <label class="mini-champ">
       ${label ? `<span>${label}</span>` : ''}
       <span class="mini-saisie">
         <input class="admin-input" type="text" inputmode="decimal" data-chemin="${chemin}" data-type="nombre"
-          value="${esc(valeur)}" ${lectureSeule ? 'readonly' : ''} />
+          value="${esc(valeur)}" placeholder="${esc(placeholder)}" ${lectureSeule ? 'readonly' : ''}
+          ${!label ? `aria-label="${esc(aria || 'Valeur')}"` : ''} />
         ${suffixe ? `<em>${suffixe}</em>` : ''}
       </span>
     </label>`;
@@ -182,28 +183,43 @@ function interrupteur(chemin, actif, label) {
     </label>`;
 }
 
-function editeurBareme(chemin, frais, devise) {
+// Barème à tranches.
+//   deviseSeuils : devise des montants « Jusqu'à » (XOF pour MTO et Mixx)
+//   deviseFrais  : devise des frais fixes (DH pour MTO, XOF pour Mixx)
+// La dernière tranche peut rester vide = « et plus ».
+function editeurBareme(chemin, frais, deviseSeuils, deviseFrais) {
+  const n = frais.bareme.length;
   const lignes = frais.bareme.map((t, k) => {
-    const min = k === 0 ? 1 : frais.bareme[k - 1].jusqua + 1;
+    const precedent = k === 0 ? 0 : frais.bareme[k - 1].jusqua;
+    const min = Number.isFinite(precedent) ? precedent + 1 : null;
     return `
       <tr>
-        <td>${Number.isFinite(min) ? min.toLocaleString('fr-FR') : '?'}</td>
-        <td>${champNombre(`${chemin}.bareme.${k}.jusqua`, t.jusqua)}</td>
-        <td>${champNombre(`${chemin}.bareme.${k}.frais`, t.frais, { suffixe: devise })}</td>
+        <td>${min !== null ? min.toLocaleString('fr-FR') : '?'}</td>
+        <td>${champNombre(`${chemin}.bareme.${k}.jusqua`, t.jusqua, { placeholder: k === n - 1 ? 'et plus' : '', aria: `Jusqu'à, ligne ${k + 1}` })}</td>
+        <td>${champNombre(`${chemin}.bareme.${k}.frais`, t.frais, { aria: `Frais, ligne ${k + 1}` })}</td>
+        <td>
+          <select class="admin-input admin-input--court" data-chemin="${chemin}.bareme.${k}.pourcentage" data-type="choixbool" aria-label="Unité des frais">
+            <option value="false" ${t.pourcentage ? '' : 'selected'}>${deviseFrais === 'MAD' ? 'DH' : deviseFrais}</option>
+            <option value="true" ${t.pourcentage ? 'selected' : ''}>%</option>
+          </select>
+        </td>
         <td><button type="button" class="btn-icone" data-action="supprimer" data-chemin="${chemin}.bareme.${k}"
-          title="Supprimer la ligne" ${frais.bareme.length <= 1 ? 'disabled' : ''}>✕</button></td>
+          title="Supprimer la ligne" ${n <= 1 ? 'disabled' : ''}>✕</button></td>
       </tr>`;
   });
   return `
     <div class="bareme">
       <table>
-        <thead><tr><th>De</th><th>Jusqu'à (${devise})</th><th>Frais</th><th></th></tr></thead>
+        <thead><tr><th>De</th><th>Jusqu'à (${deviseSeuils})</th><th>Frais</th><th>Unité</th><th><span class="sr-only">Supprimer</span></th></tr></thead>
         <tbody>${lignes.join('')}</tbody>
       </table>
+      <p class="aide">Dernière ligne : laissez « Jusqu'à » vide pour « et plus ».</p>
       <button type="button" class="btn-lien" data-action="ajouter-tranche" data-chemin="${chemin}.bareme">+ Ajouter une ligne</button>
-      ${interrupteur(`${chemin}.cycle`, frais.cycle, 'Au-delà du dernier plafond, reprendre le barème depuis le début')}
+      ${frais.cycle !== undefined ? interrupteur(`${chemin}.cycle`, frais.cycle, 'Au-delà du dernier plafond, reprendre le barème depuis le début') : ''}
     </div>`;
 }
+
+const BADGES = { moneyup: 'MoneyUp', service: 'Service', operateur: 'Opérateur' };
 
 function editeurCorridor(pays, i, sens) {
   const corridor = pays.corridors[sens];
@@ -219,18 +235,26 @@ function editeurCorridor(pays, i, sens) {
     const frais = palier.frais.map((f, k) => {
       const cf = `${cp}.frais.${k}`;
       const devise = f.base === 'envoye' ? deviseEnvoi : deviseRecu;
-      const badge = f.categorie === 'moneyup' ? 'MoneyUp' : 'Opérateur';
+      const badge = BADGES[f.categorie] ?? 'Frais';
+      // Frais limité à un réseau mobile (ex. Mali : Orange Money uniquement)
+      const limite = f.moyens
+        ? `<span class="badge-cat badge-cat--moyen">${f.moyens.map((id) => corridor.moyens?.find((m) => m.id === id)?.nom ?? id).join(' / ')} uniquement</span>`
+        : '';
+      const aideMoyen = f.libelle?.includes('{moyen}')
+        ? '<p class="aide">{moyen} est remplacé par le réseau choisi (Orange Money, Wave…).</p>' : '';
       if (f.type === 'bareme') {
         return `
           <div class="frais">
-            <div class="frais__tete"><span class="badge-cat">${badge}</span>${champTexte(`${cf}.libelle`, f.libelle, 'Nom affiché')}</div>
-            ${editeurBareme(cf, f, devise)}
+            <div class="frais__tete"><span class="badge-cat">${badge}</span>${limite}${champTexte(`${cf}.libelle`, f.libelle, 'Nom affiché')}</div>
+            ${aideMoyen}
+            ${editeurBareme(cf, f, f.seuilsEn === 'recu' ? deviseRecu : devise, devise)}
           </div>`;
       }
       return `
         <div class="frais">
+          ${aideMoyen}
           <div class="frais__tete">
-            <span class="badge-cat">${badge}</span>
+            <span class="badge-cat">${badge}</span>${limite}
             ${champTexte(`${cf}.libelle`, f.libelle, 'Nom affiché')}
             ${champNombre(`${cf}.valeur`, f.valeur, { suffixe: '%', label: 'Valeur' })}
           </div>
@@ -256,11 +280,22 @@ function editeurCorridor(pays, i, sens) {
         <h3>${titre}</h3>
         ${interrupteur(`${base}.actif`, corridor.actif, 'Actif')}
       </div>
-      ${champTexte(`${base}.moyenPaiement`, corridor.moyenPaiement ?? '', 'Moyen de paiement (optionnel)', 'ex. Airtel Money')}
+      ${corridor.moyens
+        ? `<p class="aide"><strong>Réseaux mobile money :</strong> ${corridor.moyens.map((m) => m.nom).join(', ')}</p>`
+        : champTexte(`${base}.moyenPaiement`, corridor.moyenPaiement ?? '', 'Moyen de paiement (optionnel)', 'ex. Airtel Money')}
+      ${corridor.montantMinimum
+        ? champNombre(`${base}.montantMinimum.valeur`, corridor.montantMinimum.valeur, { label: "Montant minimum d'envoi", suffixe: corridor.montantMinimum.devise })
+        : ''}
       ${paliers.join('')}
       <button type="button" class="btn-lien" data-action="ajouter-palier" data-chemin="${base}.paliers">
         + Ajouter un palier (taux ou frais différents à partir d'un montant)
       </button>
+      ${pays.reseau && pays.reseau !== 'moneyup' ? `
+        <button type="button" class="btn-secondaire btn-copier" data-action="copier-reseau" data-chemin="${base}">
+          ${sens === 'depuisMaroc'
+            ? `Appliquer ce taux et ces frais d'envoi aux autres pays ${pays.reseau.toUpperCase()}`
+            : `Appliquer ce taux de réception aux autres pays ${pays.reseau.toUpperCase()}`}
+        </button>` : ''}
     </div>`;
 }
 
@@ -268,7 +303,8 @@ function afficherEditeur() {
   const d = etat.brouillon;
   const p = d.parametres;
 
-  const pays = d.pays.map((pays, i) => `
+  const reseaux = d.reseaux ?? [{ id: 'moneyup', nom: 'MoneyUp', logo: '/logo-moneyup.jpg' }];
+  const carte = (pays, i) => `
     <section class="carte pays-admin ${pays.actif ? '' : 'is-inactif'}">
       <div class="pays-admin__tete">
         <h2><img class="drapeau" src="/drapeaux/${pays.id}.svg" alt="" width="30" height="20" /> ${esc(pays.nom)}
@@ -279,7 +315,17 @@ function afficherEditeur() {
         ${editeurCorridor(pays, i, 'depuisMaroc')}
         ${editeurCorridor(pays, i, 'versMaroc')}
       </div>
-    </section>`);
+    </section>`;
+
+  // Les pays sont regroupés par réseau : MoneyUp, puis MTO
+  const pays = reseaux.map((r) => {
+    const cartes = d.pays
+      .map((pays, i) => ((pays.reseau ?? 'moneyup') === r.id ? carte(pays, i) : ''))
+      .join('');
+    return cartes
+      ? `<h2 class="titre-reseau"><img src="${r.logo}" alt="" class="titre-reseau__logo" /> Pays ${esc(r.nom)}</h2>${cartes}`
+      : '';
+  });
 
   cadre(`
     <div class="barre-enregistrement" id="barre">
@@ -293,11 +339,14 @@ function afficherEditeur() {
       </div>
     </div>
     <ul class="erreurs" id="erreurs"></ul>
+    <h1 class="sr-only">Administration des tarifs</h1>
 
     <section class="carte">
       <h2>Paramètres généraux</h2>
       <div class="grille-params">
-        ${champTexte('parametres.whatsapp', p.whatsapp, 'Numéro WhatsApp (avec indicatif, sans +)', '212751527863')}
+        ${champTexte('parametres.whatsapp', p.whatsapp, 'Numéro WhatsApp MoneyUp (avec indicatif, sans +)', '212751527863')}
+        ${reseaux.map((r, k) => (r.id === 'moneyup' ? ''
+          : champTexte(`reseaux.${k}.whatsapp`, r.whatsapp ?? '', `Numéro WhatsApp ${esc(r.nom)} (avec indicatif, sans +)`, '212669848930'))).join('')}
         ${champNombre('parametres.montantMinimum', p.montantMinimum, { label: 'Montant minimum de saisie' })}
         <label class="mini-champ">
           <span>Frais par défaut</span>
@@ -343,6 +392,7 @@ function mettreAJourBarre(message = '') {
 function convertir(champ) {
   const type = champ.dataset.type;
   if (type === 'bool') return champ.checked;
+  if (type === 'choixbool') return champ.value === 'true'; // liste « DH / % »
   if (type === 'nombre') {
     const texte = champ.value.replace(/\s/g, '').replace(',', '.');
     return texte === '' || isNaN(Number(texte)) ? null : Number(texte);
@@ -388,7 +438,33 @@ racine.addEventListener('click', async (e) => {
     if (action === 'ajouter-tranche') {
       const liste = lire(etat.brouillon, chemin);
       const derniere = liste[liste.length - 1];
-      liste.push({ jusqua: (derniere?.jusqua ?? 0) + 1000, frais: derniere?.frais ?? 0 });
+      if (derniere && (derniere.jusqua === null || derniere.jusqua === undefined)) {
+        // dernière tranche « et plus » : la nouvelle ligne se glisse juste avant
+        const avant = liste[liste.length - 2];
+        liste.splice(liste.length - 1, 0, { jusqua: (avant?.jusqua ?? 0) + 1000, frais: derniere.frais });
+      } else {
+        liste.push({ jusqua: (derniere?.jusqua ?? 0) + 1000, frais: derniere?.frais ?? 0 });
+      }
+    }
+    if (action === 'copier-reseau') {
+      // Les pays d'un même réseau (MTO) ont les mêmes conditions :
+      // on recopie ce corridor vers les autres pays du réseau.
+      const [, iPays, , sens] = chemin.split('.');
+      const source = etat.brouillon.pays[Number(iPays)];
+      const corridorSource = source.corridors[sens];
+      const cibles = etat.brouillon.pays.filter((p) => p !== source && p.reseau === source.reseau && p.corridors[sens]);
+      if (!confirm(`Recopier vers ${cibles.length} autres pays : ${cibles.map((p) => p.nom).join(', ')} ?`)) return;
+      for (const p of cibles) {
+        const cible = p.corridors[sens];
+        if (sens === 'depuisMaroc') {
+          // envoi : taux, barème de service, frais opérateur et minimum
+          cible.paliers = structuredClone(corridorSource.paliers);
+          if (corridorSource.montantMinimum) cible.montantMinimum = structuredClone(corridorSource.montantMinimum);
+        } else {
+          // réception : le taux seulement (les frais propres au Mali sont gardés)
+          cible.paliers.forEach((pl) => (pl.taux = structuredClone(corridorSource.paliers[0].taux)));
+        }
+      }
     }
     if (action === 'ajouter-palier') {
       const liste = lire(etat.brouillon, chemin);

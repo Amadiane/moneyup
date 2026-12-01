@@ -10,6 +10,7 @@
 import { DEVISES } from './devises.js';
 import { PAYS } from './tarifs.js';
 import { PARAMETRES } from './parametres.js';
+import { RESEAUX } from './reseaux.js';
 import { supabase } from './supabase.js';
 
 async function lireTarifsEnLigne() {
@@ -38,6 +39,7 @@ export async function chargerConfig() {
   return structuredClone({
     devises: DEVISES,
     pays: pays.filter((p) => p.actif),
+    reseaux: enLigne?.reseaux ?? RESEAUX,
     parametres,
     source: enLigne ? 'supabase' : 'local',
     misAJourLe: enLigne?.misAJourLe ?? null, // date du dernier enregistrement admin

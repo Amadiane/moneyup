@@ -129,7 +129,7 @@ export function afficherPromos(zone, { supabase, pays }) {
     ${etat.liste.length ? `
       <div class="tableau-scroll">
         <table class="tableau-promos">
-          <thead><tr><th>Code</th><th>Pour</th><th>Réduction</th><th>Client</th><th>Expire</th><th>Statut</th><th></th></tr></thead>
+          <thead><tr><th>Code</th><th>Pour</th><th>Réduction</th><th>Client</th><th>Expire</th><th>Statut</th><th><span class="sr-only">Supprimer</span></th></tr></thead>
           <tbody>${lignes.join('')}</tbody>
         </table>
       </div>` : '<p class="aide">Aucun code pour l’instant.</p>'}`;

@@ -23,8 +23,9 @@ export function construireMessage(r, config) {
   const dec = (code) => config.devises[code].decimales;
   const m = (valeur, code) => montantTexte(valeur, code, dec(code));
 
+  const reseau = reseauDe(r, config);
   const lignes = [
-    'Bonjour MoneyUp,',
+    `Bonjour ${reseau.nom},`,
     'Je souhaite effectuer un transfert.',
     '',
     `Pays : ${r.pays.nom}`,
@@ -41,8 +42,11 @@ export function construireMessage(r, config) {
   for (const f of r.fraisEnvoi) {
     if (f.montant === 0) continue; // frais nul ou offert par un code promo
     const nom = f.categorie === 'moneyup' ? 'Frais MoneyUp' : f.libelle;
-    const pct = f.pourcentage !== null ? `${String(f.pourcentage).replace('.', ',')} % ` : '';
-    lignes.push(`${nom} : ${pct}(${m(f.montant, r.deviseEnvoi)})`);
+    const montant = m(f.montant, r.deviseEnvoi);
+    // « Frais MoneyUp : 4 % (40 MAD) », ou « Frais de service MTO : 40 MAD » pour un barème
+    lignes.push(f.pourcentage !== null
+      ? `${nom} : ${String(f.pourcentage).replace('.', ',')} % (${montant})`
+      : `${nom} : ${montant}`);
   }
   for (const f of r.fraisRecu) {
     if (f.montant === 0) continue;
@@ -59,6 +63,16 @@ export function construireMessage(r, config) {
   );
 
   return lignes.join('\n');
+}
+
+/** Le réseau (MoneyUp ou MTO) d'un résultat de simulation */
+export function reseauDe(r, config) {
+  return (config.reseaux ?? []).find((x) => x.id === r.reseau) ?? { id: 'moneyup', nom: 'MoneyUp', whatsapp: null };
+}
+
+/** Numéro WhatsApp du réseau ; MoneyUp utilise celui des paramètres généraux */
+export function numeroWhatsApp(r, config) {
+  return reseauDe(r, config).whatsapp || config.parametres.whatsapp;
 }
 
 /** Lien wa.me. Le numéro doit être au format international sans "+" ni espaces. */

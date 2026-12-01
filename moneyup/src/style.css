@@ -7,6 +7,7 @@
 :root {
   --vert: #0f5132;        /* vert foncé principal (en-tête, cartes) */
   --vert-clair: #2e9e44;  /* vert du logo */
+  --vert-pale: #eaf4ee;   /* fond des boutons sélectionnés */
   --or: #f2c94c;          /* jaune / doré secondaire */
   --fond: #f6f5ef;        /* fond de page crème */
   --blanc: #ffffff;
@@ -172,7 +173,7 @@ main.container { flex: 1; }
 .choix__btn:hover:not(:disabled) { border-color: var(--vert-clair); }
 .choix__btn.is-actif {
   border-color: var(--vert);
-  background: #eaf4ee;
+  background: var(--vert-pale);
   color: var(--vert);
 }
 .choix__btn:disabled { opacity: 0.4; cursor: not-allowed; }
@@ -222,7 +223,7 @@ main.container { flex: 1; }
   font-size: 1rem;
   font-weight: 700;
   color: var(--vert);
-  background: #eaf4ee url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%230f5132' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 12px center;
+  background: var(--vert-pale) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23333' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 12px center;
   appearance: none;
   -webkit-appearance: none;
   cursor: pointer;
@@ -436,7 +437,7 @@ main.container { flex: 1; }
   font-size: 0.82rem;
   font-weight: 700;
 }
-.promo__message.is-ok { background: #eaf4ee; color: var(--vert); }
+.promo__message.is-ok { background: var(--vert-pale); color: var(--vert); }
 .promo__message.is-attention { background: #fff6dd; color: #6b4e00; }
 .promo__message.is-erreur { background: #fef3f2; color: #b42318; }
 .promo__retirer {
@@ -459,3 +460,40 @@ main.container { flex: 1; }
   letter-spacing: 1px;
 }
 .ligne--reduit span, .ligne--reduit strong { color: #b9f0c9; } /* frais réduits : vert clair */
+
+/* =========================================================
+   RÉSEAUX : MoneyUp | MTO
+   Le simulateur pose <html data-reseau="mto"> quand l'onglet MTO
+   est choisi : on remplace alors les couleurs de MoneyUp (vert / or)
+   par celles du logo MTO (bleu marine / orange). Tout le reste du
+   style utilise ces variables, donc toute la page change de thème.
+   ========================================================= */
+[data-reseau='mto'] {
+  --vert: #0b2a63;        /* bleu marine du logo MTO */
+  --vert-clair: #1f8fd6;  /* bleu clair du globe */
+  --vert-pale: #e8f0fb;
+  --vert-texte: #1d4f9a;
+  --or: #f7931e;          /* orange de la flèche */
+}
+
+/* Onglets de choix du service */
+.choix--reseaux { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.choix--reseaux .choix__btn { min-height: 58px; font-size: 1rem; gap: 10px; }
+.logo-reseau.logo-reseau--seul { height: 34px; max-width: 110px; }
+.logo-reseau {
+  height: 30px;
+  width: auto;
+  max-width: 80px;
+  object-fit: contain;
+  border-radius: 6px;
+  background: var(--blanc);
+}
+
+/* En-tête : le logo MTO est large, on agrandit la pastille blanche */
+.brand__logo--large { width: auto; padding: 4px 8px; }
+
+/* Pays : 7 pays MTO -> la grille passe à la ligne proprement */
+.choix--pays { grid-auto-rows: 1fr; }
+
+/* Transition douce entre les deux thèmes */
+.header, .choix__btn, .resultat, .btn-whatsapp { transition: background-color 0.25s, border-color 0.25s, color 0.25s; }

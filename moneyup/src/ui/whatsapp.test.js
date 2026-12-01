@@ -38,6 +38,23 @@ describe('Message WhatsApp', () => {
     expect(msg).not.toContain('Moyen :');
   });
 
+  it('MTO : message adressé à MTO, envoyé au numéro MTO', async () => {
+    const { numeroWhatsApp } = await import('./whatsapp.js');
+    const r = simuler(config, { paysId: 'mali', sens: 'depuisMaroc', deviseSaisie: 'MAD', montant: 1000, modeFrais: 'ajoute', moyenId: 'wave' });
+    const msg = construireMessage(r, config);
+    expect(msg).toContain('Bonjour MTO,');
+    expect(msg).toContain('Moyen : Wave');
+    expect(msg).toContain('Frais de service MTO : 40 MAD');
+    expect(numeroWhatsApp(r, config)).toBe('212669848930');
+  });
+
+  it('MoneyUp : numéro des paramètres généraux', async () => {
+    const { numeroWhatsApp } = await import('./whatsapp.js');
+    const r = simuler(config, { paysId: 'gabon', sens: 'depuisMaroc', deviseSaisie: 'MAD', montant: 1000 });
+    expect(construireMessage(r, config)).toContain('Bonjour MoneyUp,');
+    expect(numeroWhatsApp(r, config)).toBe('212751527863');
+  });
+
   it('lien wa.me : numéro nettoyé et message encodé', () => {
     const lien = lienWhatsApp('+212 751 527 863', 'Bonjour MoneyUp,\nTest');
     expect(lien).toBe('https://wa.me/212751527863?text=Bonjour%20MoneyUp%2C%0ATest');

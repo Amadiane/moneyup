@@ -19,6 +19,12 @@ export function verifierDonnees(donnees) {
     erreurs.push('Montant minimum : doit être un nombre supérieur à 0.');
   }
 
+  for (const r of donnees.reseaux ?? []) {
+    if (r.whatsapp && !/^\d{8,15}$/.test(r.whatsapp)) {
+      erreurs.push(`Numéro WhatsApp ${r.nom} : chiffres uniquement, avec l’indicatif (ex. 212669848930).`);
+    }
+  }
+
   if (!donnees.pays?.some((pays) => pays.actif)) {
     erreurs.push('Au moins un pays doit rester actif.');
   }
@@ -27,6 +33,10 @@ export function verifierDonnees(donnees) {
     for (const [cle, corridor] of Object.entries(pays.corridors ?? {})) {
       const nom = cle === 'depuisMaroc' ? `Maroc → ${pays.nom}` : `${pays.nom} → Maroc`;
       const paliers = corridor.paliers ?? [];
+
+      if (corridor.montantMinimum && !(estNombre(corridor.montantMinimum.valeur) && corridor.montantMinimum.valeur > 0)) {
+        erreurs.push(`${nom} : le montant minimum d'envoi doit être un nombre supérieur à 0.`);
+      }
 
       if (paliers.length === 0) {
         erreurs.push(`${nom} : il faut au moins un palier.`);
@@ -62,13 +72,18 @@ export function verifierDonnees(donnees) {
             const tranches = f.bareme ?? [];
             if (tranches.length === 0) erreurs.push(`${ici} : le barème « ${f.libelle} » est vide.`);
             tranches.forEach((t, k) => {
-              if (!Number.isInteger(t.jusqua) || t.jusqua <= 0) {
+              const derniere = k === tranches.length - 1;
+              if (derniere && (t.jusqua === null || t.jusqua === undefined)) {
+                // dernière tranche vide = « et plus » : autorisé
+              } else if (!Number.isInteger(t.jusqua) || t.jusqua <= 0) {
                 erreurs.push(`${ici} : barème, ligne ${k + 1} : le plafond doit être un nombre entier positif.`);
               } else if (k > 0 && t.jusqua <= tranches[k - 1].jusqua) {
                 erreurs.push(`${ici} : barème, ligne ${k + 1} : le plafond doit être plus grand que la ligne précédente.`);
               }
               if (!estNombre(t.frais) || t.frais < 0) {
                 erreurs.push(`${ici} : barème, ligne ${k + 1} : les frais doivent être un nombre positif.`);
+              } else if (t.pourcentage && t.frais >= 100) {
+                erreurs.push(`${ici} : barème, ligne ${k + 1} : un pourcentage doit être inférieur à 100.`);
               }
             });
           }

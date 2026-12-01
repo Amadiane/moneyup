@@ -78,11 +78,13 @@ function choisirPalier(corridor, montantEnvoye) {
 //   total  : la somme EXACTE, pour les calculs
 // (on n'arrondit qu'à la fin : sinon 1 000 DH à 5 % donnaient 950,05 DH au lieu de 950)
 // Renvoie null si un frais n'est pas calculable.
-function calculerFrais(listeFrais, base, devise, decimales) {
+// mesureRecu : le montant envoyé exprimé dans la devise de réception.
+// Sert aux barèmes dont les tranches sont en XOF mais les frais en DH (MTO).
+function calculerFrais(listeFrais, base, devise, decimales, mesureRecu = base) {
   const lignes = [];
   let total = new Decimal(0);
   for (const f of listeFrais) {
-    const brut = montantFrais(f, base);
+    const brut = montantFrais(f, base, f.seuilsEn === 'recu' ? mesureRecu : base);
     if (brut === null) return null;
     const montant = arrondir(brut, decimales);
     total = total.plus(brut);
@@ -108,12 +110,36 @@ function calculerFrais(listeFrais, base, devise, decimales) {
 function calculDirect(ctx, montantEnvoye) {
   const { corridor, mode, deviseEnvoi, deviseRecu, decEnvoi, decRecu } = ctx;
   const palierBrut = choisirPalier(corridor, montantEnvoye);
+  // Seuls les frais du réseau mobile choisi (ex. frais Orange au Mali, rien avec Wave)
+  const fraisDuMoyen = palierBrut.frais.filter((f) => !f.moyens || f.moyens.includes(ctx.moyenId));
   // Code promo valable pour ce corridor : les frais sont réduits ou offerts
-  const palier = { ...palierBrut, frais: appliquerPromo(palierBrut.frais, ctx.promo) };
+  const palier = { ...palierBrut, frais: appliquerPromo(fraisDuMoyen, ctx.promo) };
+  // « Frais opérateur {moyen} » -> « Frais opérateur Wave »
+  palier.frais = palier.frais.map((f) =>
+    f.libelle?.includes('{moyen}') ? { ...f, libelle: f.libelle.replace('{moyen}', ctx.moyenNom ?? '').trim() } : f);
 
-  // 1. Frais calculés sur le montant envoyé (MoneyUp, Airtel côté envoi…)
+  // Montant envoyé exprimé dans la devise de réception, AVANT frais
+  // (1 000 DH = 60 000 XOF) : sert au minimum d'envoi et aux barèmes en XOF.
+  // Arrondi à la devise (le franc CFA) : 700 000 XOF ÷ 60 × 60 doit redonner
+  // exactement 700 000, et non 700 000,000…002 (tranche suivante).
+  const envoyeEnRecu = arrondir(convertir(montantEnvoye, palier.taux, deviseEnvoi, deviseRecu), decRecu);
+
+  // 0. Montant minimum d'envoi du corridor (ex. MTO : 5 000 XOF)
+  const minimum = corridor.montantMinimum;
+  if (minimum) {
+    const compare = minimum.devise === deviseEnvoi ? montantEnvoye : envoyeEnRecu;
+    if (compare.lt(minimum.valeur)) {
+      return {
+        ok: false,
+        code: 'MONTANT_SOUS_MINIMUM',
+        message: `Montant minimum d'envoi : ${Number(minimum.valeur).toLocaleString('fr-FR')} ${minimum.devise}.`,
+      };
+    }
+  }
+
+  // 1. Frais calculés sur le montant envoyé (MoneyUp, Airtel côté envoi, service MTO…)
   const fraisEnvoi = calculerFrais(
-    palier.frais.filter((f) => f.base === 'envoye'), montantEnvoye, deviseEnvoi, decEnvoi,
+    palier.frais.filter((f) => f.base === 'envoye'), montantEnvoye, deviseEnvoi, decEnvoi, envoyeEnRecu,
   );
   if (!fraisEnvoi) return erreur('FRAIS_A_CONFIRMER');
 
@@ -189,7 +215,8 @@ function calculDepuisDeviseRecu(ctx, montantSaisi) {
 
 // ---------------------------------------------------------
 // FONCTION PUBLIQUE
-// demande = { paysId, sens: 'depuisMaroc'|'versMaroc', deviseSaisie, montant, modeFrais, promo? }
+// demande = { paysId, sens: 'depuisMaroc'|'versMaroc', deviseSaisie, montant, modeFrais, promo?, moyenId? }
+// moyenId = réseau mobile money choisi (ex. 'orange', 'wave'), facultatif
 // promo   = code promo vérifié (voir promo.js), facultatif
 // ---------------------------------------------------------
 export function simuler(config, demande) {
@@ -215,11 +242,17 @@ export function simuler(config, demande) {
   // Code promo : appliqué seulement s'il vise ce pays et ce sens
   const promoValable = promoApplicable(demande.promo, paysId, sens);
 
+  // Réseau mobile money choisi (Orange Money, Wave…) : le premier par défaut
+  const moyens = corridor.moyens ?? [];
+  const moyen = moyens.find((m) => m.id === demande.moyenId) ?? moyens[0] ?? null;
+
   const ctx = {
     corridor, mode, deviseEnvoi, deviseRecu,
     decEnvoi: config.devises[deviseEnvoi].decimales,
     decRecu: config.devises[deviseRecu].decimales,
     promo: promoValable ? demande.promo : null,
+    moyenId: moyen?.id ?? null,
+    moyenNom: moyen?.nom ?? null,
   };
 
   const calcul = deviseSaisie === deviseEnvoi ? 'direct' : 'inverse';
@@ -236,7 +269,10 @@ export function simuler(config, demande) {
     pays: { id: pays.id, nom: pays.nom, drapeau: pays.drapeau },
     sens,
     sensLibelle: sens === 'depuisMaroc' ? `Maroc → ${pays.nom}` : `${pays.nom} → Maroc`,
-    moyenPaiement: corridor.moyenPaiement,
+    reseau: pays.reseau ?? 'moneyup',
+    moyenPaiement: moyen?.nom ?? corridor.moyenPaiement,
+    moyenId: moyen?.id ?? null,
+    moyens,
     modeFrais: mode,
     deviseSaisie,
     montantSaisi: n(saisieArrondie),

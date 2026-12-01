@@ -48,6 +48,88 @@ export const BAREME_MIXX_BY_YAS = [
   { jusqua: 1000000, frais: 5100 },
 ];
 
+// =========================================================
+// MTO  (fiche tarifaire MTO + précisions du 01/12/2026)
+// ---------------------------------------------------------
+// 7 pays, tous en XOF, mêmes conditions partout :
+//   Envoi     : 1 DH = 60 XOF, minimum 5 000 XOF
+//               frais de service selon le barème ci-dessous (en DH)
+//               + frais opérateur 1,5 % (Orange Money ou Wave)
+//   Réception : 61,80 XOF = 1 DH, sans frais
+//               sauf Mali avec Orange Money : 1 % déduit du montant reçu
+// =========================================================
+
+// Frais de service MTO : les tranches se lisent en XOF (montant envoyé
+// converti), les frais sont en DH, ou 5 % pour la 1re tranche.
+// jusqua: null = « plus de 700 000 ».
+export const BAREME_SERVICE_MTO = [
+  { jusqua: 15000, frais: 5, pourcentage: true },
+  { jusqua: 50000, frais: 20 },
+  { jusqua: 100000, frais: 40 },
+  { jusqua: 200000, frais: 50 },
+  { jusqua: 300000, frais: 70 },
+  { jusqua: 700000, frais: 100 },
+  { jusqua: null, frais: 150 },
+];
+
+const ORANGE = { id: 'orange', nom: 'Orange Money' };
+const WAVE = { id: 'wave', nom: 'Wave' };
+
+// Fabrique un pays MTO : seuls le nom, les réseaux mobiles disponibles
+// et les frais de réception changent d'un pays à l'autre.
+function paysMTO(id, nom, drapeau, moyens, fraisReception = []) {
+  return {
+    id,
+    nom,
+    drapeau,
+    devise: 'XOF',
+    reseau: 'mto',
+    actif: true,
+    corridors: {
+      depuisMaroc: {
+        actif: true,
+        moyens,
+        montantMinimum: { valeur: 5000, devise: 'XOF' },
+        paliers: [
+          {
+            aPartirDe: 0,
+            taux: { unite: 'MAD', valeur: 60 },
+            frais: [
+              { id: 'service', libelle: 'Frais de service MTO', categorie: 'service', type: 'bareme', bareme: BAREME_SERVICE_MTO, seuilsEn: 'recu', base: 'envoye' },
+              // {moyen} est remplacé par le réseau choisi : « Frais opérateur Wave »
+              { id: 'operateur', libelle: 'Frais opérateur {moyen}', categorie: 'operateur', type: 'pourcentage', valeur: 1.5, base: 'recu' },
+            ],
+          },
+        ],
+      },
+      versMaroc: {
+        actif: true,
+        moyens,
+        paliers: [
+          {
+            aPartirDe: 0,
+            taux: { unite: 'MAD', valeur: 61.8 },
+            frais: fraisReception,
+          },
+        ],
+      },
+    },
+  };
+}
+
+export const PAYS_MTO = [
+  paysMTO('mali', 'Mali', '🇲🇱', [ORANGE, WAVE], [
+    // Mali : seul le retrait Orange Money est payant (Wave : aucun frais)
+    { id: 'operateur', libelle: 'Frais Orange Money', categorie: 'operateur', type: 'pourcentage', valeur: 1, base: 'envoye', moyens: ['orange'] },
+  ]),
+  paysMTO('burkina', 'Burkina Faso', '🇧🇫', [ORANGE, WAVE]),
+  paysMTO('cotedivoire', "Côte d'Ivoire", '🇨🇮', [ORANGE, WAVE]),
+  paysMTO('senegal', 'Sénégal', '🇸🇳', [ORANGE, WAVE]),
+  paysMTO('niger', 'Niger', '🇳🇪', [WAVE]), // Niger : Wave uniquement
+  paysMTO('benin', 'Bénin', '🇧🇯', [ORANGE, WAVE]),
+  paysMTO('guineebissau', 'Guinée-Bissau', '🇬🇼', [ORANGE, WAVE]),
+];
+
 export const PAYS = [
   // ------------------------------------------------- GABON
   {
@@ -208,4 +290,7 @@ export const PAYS = [
       },
     },
   },
+
+  // ------------------------------------------------- MTO
+  ...PAYS_MTO,
 ];
