@@ -166,7 +166,7 @@ textarea.admin-input { resize: vertical; }
 
 /* ---------- Bandeau de confirmation / d'erreur d'enregistrement ---------- */
 .annonce:empty { display: none; }
-.annonce { border-radius: 10px; padding: 12px 16px; margin-bottom: 14px; font-weight: 700; font-size: 0.95rem; }
+.annonce { border-radius: 10px; padding: 10px 14px; font-weight: 700; font-size: 0.95rem; flex-basis: 100%; }
 .annonce--info { background: #eef2ff; color: #1e3a8a; }
 .annonce--succes { background: #e7f6ec; color: #14532d; border: 2px solid #22c55e; }
 .annonce--erreur { background: #fef3f2; color: #b42318; border: 2px solid #f04438; }
@@ -187,3 +187,7 @@ textarea.admin-input { resize: vertical; }
 .onglet-admin:focus-visible { outline: 3px solid var(--or); outline-offset: 2px; }
 .onglet-admin__logo { height: 32px; width: auto; max-width: 90px; border-radius: 6px; background: var(--blanc); }
 .sous-titre { font-size: 0.9rem; margin: 18px 0 4px; color: var(--texte-doux); }
+
+/* Après un enregistrement réussi : barre et bouton en vert */
+.barre-enregistrement.is-enregistre { border-left-color: #22c55e; }
+.barre-enregistrement.is-enregistre #enregistrer:disabled { opacity: 1; background: #16a34a; color: #fff; }

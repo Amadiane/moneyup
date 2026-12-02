@@ -428,8 +428,10 @@ function afficherEditeur() {
         <button type="button" class="btn-secondaire" id="annuler">Annuler les modifications</button>
         <button type="button" class="btn-principal" id="enregistrer">Enregistrer</button>
       </div>
+      <!-- Le message de confirmation est DANS la barre qui reste à l'écran :
+           on le voit même en bas de la page -->
+      <div id="annonce" class="annonce ${etat.annonce ? `annonce--${etat.annonce.type}` : ''}" role="status" aria-live="polite">${esc(etat.annonce?.texte ?? '')}</div>
     </div>
-    <div id="annonce" class="annonce ${etat.annonce ? `annonce--${etat.annonce.type}` : ''}" role="status" aria-live="polite">${esc(etat.annonce?.texte ?? '')}</div>
     <ul class="erreurs" id="erreurs"></ul>
     <h1 class="sr-only">Administration des tarifs ${esc(r.nom)}</h1>
 
@@ -456,9 +458,14 @@ function mettreAJourBarre(message = '') {
   racine.querySelector('#annuler').disabled = !etat.modifie;
   racine.querySelector('#barre').classList.toggle('is-modifie', etat.modifie);
 
+  const enregistre = !etat.modifie && etat.annonce?.type === 'succes';
+  racine.querySelector('#enregistrer').textContent = enregistre ? '✓ Enregistré' : 'Enregistrer';
+  racine.querySelector('#barre').classList.toggle('is-enregistre', enregistre);
+
   if (message) statut.textContent = message;
   else if (erreurs.length) statut.textContent = `${erreurs.length} erreur(s) à corriger`;
-  else statut.textContent = etat.modifie ? 'Modifications non enregistrées' : 'Tarifs à jour';
+  else if (etat.modifie) statut.textContent = 'Modifications non enregistrées';
+  else statut.textContent = enregistre ? '✓ Enregistré et en ligne' : 'Tarifs à jour';
 }
 
 // =========================================================
@@ -661,9 +668,10 @@ async function enregistrer(bouton) {
   } catch (err) {
     annoncer('erreur', `Vos modifications n'ont PAS été enregistrées (${err.message}). Vérifiez votre connexion internet, puis cliquez à nouveau sur Enregistrer. Vos changements sont toujours à l'écran.`);
   } finally {
-    const b = racine.querySelector('#enregistrer');
-    if (b) b.textContent = 'Enregistrer';
+    // mettreAJourBarre remet le bon texte sur le bouton (« Enregistrer » ou « ✓ Enregistré »)
     if (racine.querySelector('#barre')) mettreAJourBarre();
+    // On remonte en haut de la page pour bien voir le message (vert ou rouge)
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 }
 
