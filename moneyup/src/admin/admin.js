@@ -38,18 +38,21 @@ const dateFr = (iso) =>
   new Date(iso).toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short' });
 
 function cadre(contenu, avecDeconnexion = false) {
+  // Logo et nom du service affiché (MoneyUp par défaut, ex. avant connexion)
+  const service = (etat.brouillon?.reseaux ?? []).find((x) => x.id === etat.onglet);
+  const autre = Boolean(service && service.id !== 'moneyup');
   racine.innerHTML = `
     <header class="header">
       <div class="container header__inner">
         <span class="brand">
-          <img src="/logo-moneyup.jpg" alt="MoneyUp" class="brand__logo" />
+          <img src="${autre ? service.logo : '/logo-moneyup.jpg'}" alt="${autre ? esc(service.nom) : 'MoneyUp'}" class="brand__logo ${autre ? 'brand__logo--large' : ''}" />
           <span class="brand__text">
-            <strong>MONEY<span class="accent">UP</span></strong>
+            ${autre && service.logoTexte ? '' : `<strong>${autre ? esc(service.nom.toUpperCase()) : 'MONEY<span class="accent">UP</span>'}</strong>`}
             <small>Espace administrateur</small>
           </span>
         </span>
         <span class="admin-entete">
-          <a href="/" class="lien-clair" target="_blank" rel="noopener">Voir le simulateur</a>
+          <a href="/?reseau=${autre ? service.id : 'moneyup'}" class="lien-clair" target="_blank" rel="noopener">Voir le simulateur</a>
           ${avecDeconnexion ? '<button type="button" class="btn-clair" id="deconnexion">Déconnexion</button>' : ''}
         </span>
       </div>
@@ -64,13 +67,39 @@ function cadre(contenu, avecDeconnexion = false) {
   });
 }
 
+// Barèmes que l'admin a dépliés (gardés ouverts quand la page se redessine)
+const baremesOuverts = new Set();
+
 // ---------- état de la page ----------
 const etat = {
   original: null,   // tarifs tels qu'enregistrés
   brouillon: null,  // tarifs en cours de modification
   modifieLe: null,
   modifie: false,
+  annonce: null,    // message affiché sous la barre ({ type, texte })
+  onglet: lireOnglet(), // service affiché : 'moneyup' ou 'mto'
 };
+
+// Le service choisi est retenu pendant la visite (rechargement de page compris)
+function lireOnglet() {
+  try { return sessionStorage.getItem('admin-onglet') || 'moneyup'; } catch { return 'moneyup'; }
+}
+function retenirOnglet(id) {
+  try { sessionStorage.setItem('admin-onglet', id); } catch { /* navigation privée : sans importance */ }
+}
+
+// Quand on revient sur cet onglet, on vérifie que les tarifs n'ont pas été
+// modifiés ailleurs entre-temps (autre onglet, autre appareil).
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState !== 'visible' || !etat.modifieLe || !supabase) return;
+  const { data } = await supabase.from('configuration').select('modifie_le').eq('id', 1).maybeSingle();
+  if (!data || data.modifie_le === etat.modifieLe) return;
+  if (etat.modifie) {
+    annoncer('erreur', `Attention : les tarifs ont été modifiés ailleurs à ${heure(data.modifie_le)}. Si vous enregistrez maintenant, ce sera refusé. Notez vos changements et rechargez la page (touche F5).`);
+  } else {
+    ouvrirEspace(); // rien en cours : on recharge simplement les tarifs à jour
+  }
+});
 
 window.addEventListener('beforeunload', (e) => {
   if (etat.modifie) e.preventDefault();
@@ -225,7 +254,9 @@ function editeurCorridor(pays, i, sens) {
   const corridor = pays.corridors[sens];
   if (!corridor) return '';
   const base = `pays.${i}.corridors.${sens}`;
-  const titre = sens === 'depuisMaroc' ? `Maroc → ${pays.nom}` : `${pays.nom} → Maroc`;
+  const titre = sens === 'depuisMaroc'
+    ? `<span class="sens-tag">Envoi</span> Maroc → ${esc(pays.nom)}`
+    : `<span class="sens-tag sens-tag--reception">Réception</span> ${esc(pays.nom)} → Maroc`;
   const deviseEnvoi = sens === 'depuisMaroc' ? 'MAD' : pays.devise;
   const deviseRecu = sens === 'depuisMaroc' ? pays.devise : 'MAD';
 
@@ -240,26 +271,45 @@ function editeurCorridor(pays, i, sens) {
       const limite = f.moyens
         ? `<span class="badge-cat badge-cat--moyen">${f.moyens.map((id) => corridor.moyens?.find((m) => m.id === id)?.nom ?? id).join(' / ')} uniquement</span>`
         : '';
-      const aideMoyen = f.libelle?.includes('{moyen}')
-        ? '<p class="aide">{moyen} est remplacé par le réseau choisi (Orange Money, Wave…).</p>' : '';
+      // Nom avec {moyen} (MTO) : on affiche le nom lisible, non modifiable,
+      // pour que le client ne voie jamais de code technique.
+      const nomLisible = f.libelle?.includes('{moyen}')
+        ? f.libelle.replace('{moyen}', `(${(corridor.moyens ?? []).map((m) => m.nom).join(' / ')})`)
+        : null;
+      const champNom = nomLisible
+        ? `<p class="frais__nom">${esc(nomLisible)}</p>`
+        : champTexte(`${cf}.libelle`, f.libelle, 'Nom affiché');
+
       if (f.type === 'bareme') {
-        return `
+        // Barème replié par défaut : moins de défilement, l'essentiel reste visible
+        const ouvert = baremesOuverts.has(cf);
+        return {
+          ordre: 1,
+          html: `
           <div class="frais">
-            <div class="frais__tete"><span class="badge-cat">${badge}</span>${limite}${champTexte(`${cf}.libelle`, f.libelle, 'Nom affiché')}</div>
-            ${aideMoyen}
-            ${editeurBareme(cf, f, f.seuilsEn === 'recu' ? deviseRecu : devise, devise)}
-          </div>`;
+            <div class="frais__tete"><span class="badge-cat">${badge}</span>${limite}${champNom}</div>
+            <details class="bareme-replie" data-replie="${cf}" ${ouvert ? 'open' : ''}>
+              <summary>${ouvert ? 'Masquer' : 'Voir ou modifier'} le barème (${f.bareme.length} tranches)</summary>
+              ${editeurBareme(cf, f, f.seuilsEn === 'recu' ? deviseRecu : devise, devise)}
+            </details>
+          </div>`,
+        };
       }
-      return `
+      return {
+        ordre: 0,
+        html: `
         <div class="frais">
-          ${aideMoyen}
           <div class="frais__tete">
             <span class="badge-cat">${badge}</span>${limite}
-            ${champTexte(`${cf}.libelle`, f.libelle, 'Nom affiché')}
-            ${champNombre(`${cf}.valeur`, f.valeur, { suffixe: '%', label: 'Valeur' })}
+            ${champNom}
+            ${champNombre(`${cf}.valeur`, f.valeur, { suffixe: '%', label: 'Pourcentage' })}
           </div>
-        </div>`;
-    });
+        </div>`,
+      };
+    })
+      // Les frais en % (un seul champ) d'abord, les barèmes (plus longs) ensuite
+      .sort((a, b) => a.ordre - b.ordre)
+      .map((x) => x.html);
 
     return `
       <div class="palier">
@@ -317,15 +367,56 @@ function afficherEditeur() {
       </div>
     </section>`;
 
-  // Les pays sont regroupés par réseau : MoneyUp, puis MTO
-  const pays = reseaux.map((r) => {
-    const cartes = d.pays
-      .map((pays, i) => ((pays.reseau ?? 'moneyup') === r.id ? carte(pays, i) : ''))
-      .join('');
-    return cartes
-      ? `<h2 class="titre-reseau"><img src="${r.logo}" alt="" class="titre-reseau__logo" /> Pays ${esc(r.nom)}</h2>${cartes}`
-      : '';
-  });
+  // ---- Un espace par service : MoneyUp OU MTO (jamais les deux à la fois)
+  if (!reseaux.some((x) => x.id === etat.onglet)) etat.onglet = reseaux[0].id;
+  const r = reseaux.find((x) => x.id === etat.onglet);
+  const kReseau = reseaux.indexOf(r);
+  const duReseau = (pays) => (pays.reseau ?? 'moneyup') === r.id;
+  document.documentElement.dataset.reseau = r.id; // couleurs du service (style.css)
+
+  const onglets = reseaux.length > 1 ? `
+    <nav class="onglets-admin" aria-label="Service à modifier">
+      ${reseaux.map((x) => `
+        <button type="button" class="onglet-admin ${x.id === r.id ? 'is-actif' : ''}" data-onglet="${x.id}" aria-pressed="${x.id === r.id}">
+          <img src="${x.logo}" alt="${x.logoTexte ? esc(x.nom) : ''}" class="onglet-admin__logo" />
+          ${x.logoTexte ? '' : `<span>${esc(x.nom)}</span>`}
+          <small>${d.pays.filter((pays) => (pays.reseau ?? 'moneyup') === x.id).length} pays</small>
+        </button>`).join('')}
+    </nav>` : '';
+
+  const cartes = d.pays.map((pays, i) => (duReseau(pays) ? carte(pays, i) : '')).join('');
+
+  // Paramètres : MoneyUp a ses réglages + les réglages communs ; MTO son WhatsApp
+  const parametres = r.id === 'moneyup' ? `
+    <section class="carte">
+      <h2>Paramètres MoneyUp</h2>
+      <div class="grille-params">
+        ${champTexte('parametres.whatsapp', p.whatsapp, 'Numéro WhatsApp MoneyUp (avec indicatif, sans +)', '212751527863')}
+      </div>
+      ${reseaux.length > 1 ? '<h3 class="sous-titre">Réglages communs à MoneyUp et MTO</h3>' : ''}
+      <div class="grille-params">
+        ${champNombre('parametres.montantMinimum', p.montantMinimum, { label: 'Montant minimum de saisie' })}
+        <label class="mini-champ">
+          <span>Frais par défaut</span>
+          <select class="admin-input" data-chemin="parametres.modeFraisParDefaut" data-type="texte">
+            <option value="deduit" ${p.modeFraisParDefaut === 'deduit' ? 'selected' : ''}>Déduits du montant</option>
+            <option value="ajoute" ${p.modeFraisParDefaut === 'ajoute' ? 'selected' : ''}>Ajoutés au paiement</option>
+          </select>
+        </label>
+      </div>
+      <label class="mini-champ mini-champ--large">
+        <span>Message d'avertissement sous le résultat (« MoneyUp » y est remplacé par « MTO » sur l'onglet MTO)</span>
+        <textarea class="admin-input" rows="2" data-chemin="parametres.messageAvertissement" data-type="texte">${esc(p.messageAvertissement)}</textarea>
+      </label>
+    </section>
+
+    <section class="carte" id="section-promos"></section>` : `
+    <section class="carte">
+      <h2>Paramètres ${esc(r.nom)}</h2>
+      <div class="grille-params">
+        ${champTexte(`reseaux.${kReseau}.whatsapp`, r.whatsapp ?? '', `Numéro WhatsApp ${esc(r.nom)} (avec indicatif, sans +)`, '212669848930')}
+      </div>
+    </section>`;
 
   cadre(`
     <div class="barre-enregistrement" id="barre">
@@ -338,37 +429,21 @@ function afficherEditeur() {
         <button type="button" class="btn-principal" id="enregistrer">Enregistrer</button>
       </div>
     </div>
+    <div id="annonce" class="annonce ${etat.annonce ? `annonce--${etat.annonce.type}` : ''}" role="status" aria-live="polite">${esc(etat.annonce?.texte ?? '')}</div>
     <ul class="erreurs" id="erreurs"></ul>
-    <h1 class="sr-only">Administration des tarifs</h1>
+    <h1 class="sr-only">Administration des tarifs ${esc(r.nom)}</h1>
 
-    <section class="carte">
-      <h2>Paramètres généraux</h2>
-      <div class="grille-params">
-        ${champTexte('parametres.whatsapp', p.whatsapp, 'Numéro WhatsApp MoneyUp (avec indicatif, sans +)', '212751527863')}
-        ${reseaux.map((r, k) => (r.id === 'moneyup' ? ''
-          : champTexte(`reseaux.${k}.whatsapp`, r.whatsapp ?? '', `Numéro WhatsApp ${esc(r.nom)} (avec indicatif, sans +)`, '212669848930'))).join('')}
-        ${champNombre('parametres.montantMinimum', p.montantMinimum, { label: 'Montant minimum de saisie' })}
-        <label class="mini-champ">
-          <span>Frais par défaut</span>
-          <select class="admin-input" data-chemin="parametres.modeFraisParDefaut" data-type="texte">
-            <option value="deduit" ${p.modeFraisParDefaut === 'deduit' ? 'selected' : ''}>Déduits du montant</option>
-            <option value="ajoute" ${p.modeFraisParDefaut === 'ajoute' ? 'selected' : ''}>Ajoutés au paiement</option>
-          </select>
-        </label>
-      </div>
-      <label class="mini-champ mini-champ--large">
-        <span>Message d'avertissement sous le résultat</span>
-        <textarea class="admin-input" rows="2" data-chemin="parametres.messageAvertissement" data-type="texte">${esc(p.messageAvertissement)}</textarea>
-      </label>
-    </section>
+    ${onglets}
 
-    <section class="carte" id="section-promos"></section>
+    ${parametres}
 
-    ${pays.join('')}`, true);
+    <h2 class="titre-reseau"><img src="${r.logo}" alt="" class="titre-reseau__logo" /> Pays ${esc(r.nom)}</h2>
+    ${cartes || '<p class="aide">Aucun pays pour ce service.</p>'}`, true);
 
   mettreAJourBarre();
   // Codes promo : section indépendante, enregistrée directement dans Supabase
-  afficherPromos(racine.querySelector('#section-promos'), { supabase, pays: etat.brouillon.pays });
+  const zonePromos = racine.querySelector('#section-promos');
+  if (zonePromos) afficherPromos(zonePromos, { supabase, pays: etat.brouillon.pays.filter((x) => (x.reseau ?? 'moneyup') === 'moneyup') });
 }
 
 // Met à jour le bouton Enregistrer et la liste des erreurs, SANS redessiner le formulaire
@@ -405,6 +480,7 @@ function surSaisie(e) {
   if (!champ || champ.readOnly) return;
   ecrire(etat.brouillon, champ.dataset.chemin, convertir(champ));
   etat.modifie = true;
+  if (etat.annonce?.type !== 'erreur') annoncer(null, null);
 
   // Les interrupteurs changent l'apparence (grisé) : on redessine.
   if (champ.dataset.type === 'bool') {
@@ -422,9 +498,28 @@ const estChoix = (el) => el.type === 'checkbox' || el.tagName === 'SELECT';
 racine.addEventListener('input', (e) => { if (!estChoix(e.target)) surSaisie(e); });
 racine.addEventListener('change', (e) => { if (estChoix(e.target)) surSaisie(e); });
 
+// Ouverture / fermeture d'un barème replié ("toggle" ne remonte pas : capture)
+racine.addEventListener('toggle', (e) => {
+  const bloc = e.target;
+  if (!bloc.matches?.('details[data-replie]')) return;
+  if (bloc.open) baremesOuverts.add(bloc.dataset.replie);
+  else baremesOuverts.delete(bloc.dataset.replie);
+  bloc.querySelector('summary').textContent = bloc.querySelector('summary').textContent.replace(/^(Voir ou modifier|Masquer)/, bloc.open ? 'Masquer' : 'Voir ou modifier');
+}, true);
+
 racine.addEventListener('click', async (e) => {
   const cible = e.target.closest('button');
   if (!cible) return;
+
+  // Changement de service (MoneyUp / MTO) : les modifications en cours sont
+  // conservées, et « Enregistrer » enregistre les deux services d'un coup.
+  if (cible.dataset.onglet) {
+    etat.onglet = cible.dataset.onglet;
+    retenirOnglet(etat.onglet);
+    afficherEditeur();
+    window.scrollTo(0, 0);
+    return;
+  }
 
   // Ajout / suppression de lignes
   const action = cible.dataset.action;
@@ -498,32 +593,88 @@ racine.addEventListener('click', async (e) => {
 // =========================================================
 // 4. ENREGISTREMENT
 // =========================================================
+// Compare deux contenus sans tenir compte de l'ordre des clés
+// (la base range les clés JSON dans son propre ordre)
+function memeContenu(a, b) {
+  const trier = (v) =>
+    Array.isArray(v) ? v.map(trier)
+    : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, trier(v[k])]))
+    : v;
+  return JSON.stringify(trier(a)) === JSON.stringify(trier(b));
+}
+
+// Abandonne une requête qui ne répond pas (connexion coupée…)
+function avecDelai(promesse, ms) {
+  return Promise.race([
+    promesse,
+    new Promise((_, rejeter) => setTimeout(() => rejeter(new Error('le serveur ne répond pas')), ms)),
+  ]);
+}
+
+const heure = (iso) => new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+
 async function enregistrer(bouton) {
   if (verifierDonnees(etat.brouillon).length) return;
   bouton.disabled = true;
   bouton.textContent = 'Enregistrement…';
+  annoncer('info', 'Enregistrement en cours…');
 
-  const { data, error } = await supabase
-    .from('configuration')
-    .update({ donnees: etat.brouillon })
-    .eq('id', 1)
-    .select('modifie_le')
-    .maybeSingle();
+  try {
+    // .eq('modifie_le', …) : on n'enregistre QUE si personne n'a modifié les
+    // tarifs depuis qu'on les a chargés (autre onglet, autre appareil).
+    // Sinon, on écraserait ses modifications sans le savoir.
+    const { data, error } = await avecDelai(
+      supabase
+        .from('configuration')
+        .update({ donnees: etat.brouillon })
+        .eq('id', 1)
+        .eq('modifie_le', etat.modifieLe)
+        .select('donnees, modifie_le')
+        .maybeSingle(),
+      20000,
+    );
+    if (error) throw new Error(error.message);
 
-  bouton.textContent = 'Enregistrer';
+    if (!data) {
+      // Aucune ligne modifiée : tarifs changés ailleurs entre-temps, ou pas les droits
+      const { data: actuel } = await supabase.from('configuration').select('modifie_le').eq('id', 1).maybeSingle();
+      if (actuel && actuel.modifie_le !== etat.modifieLe) {
+        annoncer('erreur', `Vos modifications n'ont PAS été enregistrées : les tarifs ont été modifiés ailleurs à ${heure(actuel.modifie_le)} (autre onglet ou autre appareil). Notez vos changements, rechargez la page (touche F5), puis refaites-les.`);
+      } else {
+        annoncer('erreur', "Vos modifications n'ont PAS été enregistrées : ce compte n'a pas les droits. Déconnectez-vous puis reconnectez-vous.");
+      }
+      return;
+    }
 
-  // Sans droit, Supabase ne renvoie pas d'erreur mais aucune ligne modifiée
-  if (error || !data) {
-    mettreAJourBarre(error ? `Erreur : ${error.message}` : 'Enregistrement refusé (droits insuffisants).');
-    bouton.disabled = false;
-    return;
+    // Vérification : la base contient bien exactement ce qui a été envoyé
+    if (!memeContenu(data.donnees, etat.brouillon)) {
+      annoncer('erreur', "L'enregistrement n'a pas pu être confirmé. Rechargez la page (touche F5) pour voir les tarifs réellement en ligne.");
+      return;
+    }
+
+    etat.original = data.donnees;
+    etat.brouillon = structuredClone(data.donnees);
+    etat.modifieLe = data.modifie_le;
+    etat.modifie = false;
+    annoncer('succes', `✓ Tarifs enregistrés à ${heure(data.modifie_le)}. Ils sont en ligne : rechargez le simulateur pour les voir.`);
+    afficherEditeur();
+  } catch (err) {
+    annoncer('erreur', `Vos modifications n'ont PAS été enregistrées (${err.message}). Vérifiez votre connexion internet, puis cliquez à nouveau sur Enregistrer. Vos changements sont toujours à l'écran.`);
+  } finally {
+    const b = racine.querySelector('#enregistrer');
+    if (b) b.textContent = 'Enregistrer';
+    if (racine.querySelector('#barre')) mettreAJourBarre();
   }
+}
 
-  etat.original = structuredClone(etat.brouillon);
-  etat.modifieLe = data.modifie_le;
-  etat.modifie = false;
-  afficherEditeur();
-  mettreAJourBarre('✓ Tarifs enregistrés : ils sont déjà en ligne sur le simulateur.');
+// Bandeau de message bien visible sous la barre d'enregistrement.
+// Il reste affiché jusqu'à la prochaine modification.
+function annoncer(type, texte) {
+  etat.annonce = texte ? { type, texte } : null;
+  const zone = racine.querySelector('#annonce');
+  if (!zone) return;
+  zone.className = `annonce ${etat.annonce ? `annonce--${type}` : ''}`;
+  zone.textContent = texte ?? '';
 }
 
 // =========================================================
