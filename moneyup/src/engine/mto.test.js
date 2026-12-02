@@ -18,8 +18,8 @@ const frais = (r, id) => [...r.fraisEnvoi, ...r.fraisRecu].find((f) => f.id === 
 const PAYS_MTO = ['mali', 'burkina', 'cotedivoire', 'senegal', 'niger', 'benin', 'guineebissau'];
 
 describe('MTO : envoi depuis le Maroc (1 DH = 60 XOF)', () => {
-  it('1 000 DH, frais ajoutés : 60 000 XOF reçus, 1 055 DH à payer (40 DH service + 15 DH opérateur)', () => {
-    const r = sim('mali', 'depuisMaroc', 'MAD', 1000, 'ajoute');
+  it('Sénégal, 1 000 DH, frais ajoutés : 60 000 XOF reçus, 1 055 DH à payer (40 DH service + 15 DH opérateur)', () => {
+    const r = sim('senegal', 'depuisMaroc', 'MAD', 1000, 'ajoute');
     expect(r.reseau).toBe('mto');
     expect(frais(r, 'service')).toBe(40);      // 60 000 XOF : tranche 50 001 – 100 000
     expect(frais(r, 'operateur')).toBe(900);   // 1,5 % de 60 000 XOF
@@ -28,8 +28,8 @@ describe('MTO : envoi depuis le Maroc (1 DH = 60 XOF)', () => {
     expect(r.netRecu).toBe(60000);
   });
 
-  it('1 000 DH, frais déduits : 1 000 DH payés, 56 736 XOF reçus', () => {
-    const r = sim('mali', 'depuisMaroc', 'MAD', 1000, 'deduit');
+  it('Sénégal, 1 000 DH, frais déduits : 1 000 DH payés, 56 736 XOF reçus', () => {
+    const r = sim('senegal', 'depuisMaroc', 'MAD', 1000, 'deduit');
     expect(r.totalAPayer).toBe(1000);
     expect(r.montantConverti).toBe(57600);     // (1 000 − 40) × 60
     expect(frais(r, 'operateur')).toBe(864);   // 1,5 % de 57 600
@@ -61,6 +61,17 @@ describe('MTO : envoi depuis le Maroc (1 DH = 60 XOF)', () => {
   ])('barème de service : %i XOF envoyés → %f DH', (xof, attendu) => {
     const r = sim('cotedivoire', 'depuisMaroc', 'XOF', xof, 'ajoute');
     expect(frais(r, 'service')).toBe(attendu);
+  });
+
+  // Correction du client (02/12/2026) : Mali = 1 % du montant envoyé
+  it('Mali, 1 000 DH, frais ajoutés : opérateur 1 % = 600 XOF (10 DH), 1 050 DH à payer', () => {
+    for (const moyen of ['orange', 'wave']) {
+      const r = sim('mali', 'depuisMaroc', 'MAD', 1000, 'ajoute', moyen);
+      expect(frais(r, 'operateur')).toBe(600);
+      expect(r.fraisRecuPayesEnEnvoi).toBe(10);
+      expect(r.totalAPayer).toBe(1050);
+      expect(r.netRecu).toBe(60000);
+    }
   });
 
   it('le frais opérateur est de 1,5 % avec Orange Money comme avec Wave', () => {
@@ -111,7 +122,7 @@ describe('MTO : les 7 pays', () => {
     expect(envoi.ok && reception.ok).toBe(true);
     expect(envoi.reseau).toBe('mto');
     expect(envoi.deviseRecu).toBe('XOF');
-    expect(envoi.totalAPayer).toBe(1055);
+    expect(envoi.totalAPayer).toBe(id === 'mali' ? 1050 : 1055); // Mali : opérateur à 1 %
   });
 
   it('les pays MoneyUp restent dans le réseau MoneyUp', () => {

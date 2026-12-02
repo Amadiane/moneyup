@@ -59,7 +59,11 @@ export function construireMessage(r, config) {
     `Frais : ${r.modeFrais === 'deduit' ? 'déduits du montant' : 'ajoutés à mon paiement'}`,
     `Total à payer : ${m(r.totalAPayer, r.deviseEnvoi)}`,
     '',
-    'Merci de me confirmer les modalités du transfert.',
+    // La dernière phrase dépend du sens (demande du client, 02/12/2026) :
+    // vers le Maroc, le client doit d'abord savoir où faire son dépôt.
+    r.sens === 'versMaroc'
+      ? 'Merci de me communiquer le numéro sur lequel le dépôt doit être effectué.'
+      : 'Merci de me confirmer les modalités du transfert.',
   );
 
   return lignes.join('\n');

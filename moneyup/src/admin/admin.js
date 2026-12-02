@@ -293,7 +293,7 @@ function editeurCorridor(pays, i, sens) {
       ${pays.reseau && pays.reseau !== 'moneyup' ? `
         <button type="button" class="btn-secondaire btn-copier" data-action="copier-reseau" data-chemin="${base}">
           ${sens === 'depuisMaroc'
-            ? `Appliquer ce taux et ces frais d'envoi aux autres pays ${pays.reseau.toUpperCase()}`
+            ? `Appliquer ce taux et ce barème de service aux autres pays ${pays.reseau.toUpperCase()}`
             : `Appliquer ce taux de réception aux autres pays ${pays.reseau.toUpperCase()}`}
         </button>` : ''}
     </div>`;
@@ -457,8 +457,14 @@ racine.addEventListener('click', async (e) => {
       for (const p of cibles) {
         const cible = p.corridors[sens];
         if (sens === 'depuisMaroc') {
-          // envoi : taux, barème de service, frais opérateur et minimum
-          cible.paliers = structuredClone(corridorSource.paliers);
+          // envoi : taux, barème de service et minimum.
+          // Les frais OPÉRATEUR restent propres à chaque pays
+          // (ex. Mali à 1 %, les autres à 1,5 %) : on ne les écrase pas.
+          const operateursCible = cible.paliers[0]?.frais.filter((f) => f.categorie === 'operateur') ?? [];
+          cible.paliers = structuredClone(corridorSource.paliers).map((pl) => ({
+            ...pl,
+            frais: [...pl.frais.filter((f) => f.categorie !== 'operateur'), ...structuredClone(operateursCible)],
+          }));
           if (corridorSource.montantMinimum) cible.montantMinimum = structuredClone(corridorSource.montantMinimum);
         } else {
           // réception : le taux seulement (les frais propres au Mali sont gardés)

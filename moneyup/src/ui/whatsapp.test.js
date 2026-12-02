@@ -48,6 +48,14 @@ describe('Message WhatsApp', () => {
     expect(numeroWhatsApp(r, config)).toBe('212669848930');
   });
 
+  it('la dernière phrase dépend du sens du transfert', () => {
+    const envoi = simuler(config, { paysId: 'senegal', sens: 'depuisMaroc', deviseSaisie: 'MAD', montant: 1000 });
+    const reception = simuler(config, { paysId: 'senegal', sens: 'versMaroc', deviseSaisie: 'XOF', montant: 61800 });
+    expect(construireMessage(envoi, config)).toContain('Merci de me confirmer les modalités du transfert.');
+    expect(construireMessage(reception, config)).toContain('Merci de me communiquer le numéro sur lequel le dépôt doit être effectué.');
+    expect(construireMessage(reception, config)).not.toContain('modalités');
+  });
+
   it('MoneyUp : numéro des paramètres généraux', async () => {
     const { numeroWhatsApp } = await import('./whatsapp.js');
     const r = simuler(config, { paysId: 'gabon', sens: 'depuisMaroc', deviseSaisie: 'MAD', montant: 1000 });

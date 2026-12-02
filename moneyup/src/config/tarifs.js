@@ -54,7 +54,8 @@ export const BAREME_MIXX_BY_YAS = [
 // 7 pays, tous en XOF, mêmes conditions partout :
 //   Envoi     : 1 DH = 60 XOF, minimum 5 000 XOF
 //               frais de service selon le barème ci-dessous (en DH)
-//               + frais opérateur 1,5 % (Orange Money ou Wave)
+//               + frais opérateur Orange Money ou Wave :
+//                 1 % pour le Mali, 1,5 % pour les autres pays (correction du 02/12/2026)
 //   Réception : 61,80 XOF = 1 DH, sans frais
 //               sauf Mali avec Orange Money : 1 % déduit du montant reçu
 // =========================================================
@@ -77,7 +78,7 @@ const WAVE = { id: 'wave', nom: 'Wave' };
 
 // Fabrique un pays MTO : seuls le nom, les réseaux mobiles disponibles
 // et les frais de réception changent d'un pays à l'autre.
-function paysMTO(id, nom, drapeau, moyens, fraisReception = []) {
+function paysMTO(id, nom, drapeau, moyens, fraisReception = [], fraisOperateurEnvoi = 1.5) {
   return {
     id,
     nom,
@@ -97,7 +98,7 @@ function paysMTO(id, nom, drapeau, moyens, fraisReception = []) {
             frais: [
               { id: 'service', libelle: 'Frais de service MTO', categorie: 'service', type: 'bareme', bareme: BAREME_SERVICE_MTO, seuilsEn: 'recu', base: 'envoye' },
               // {moyen} est remplacé par le réseau choisi : « Frais opérateur Wave »
-              { id: 'operateur', libelle: 'Frais opérateur {moyen}', categorie: 'operateur', type: 'pourcentage', valeur: 1.5, base: 'recu' },
+              { id: 'operateur', libelle: 'Frais opérateur {moyen}', categorie: 'operateur', type: 'pourcentage', valeur: fraisOperateurEnvoi, base: 'recu' },
             ],
           },
         ],
@@ -119,9 +120,9 @@ function paysMTO(id, nom, drapeau, moyens, fraisReception = []) {
 
 export const PAYS_MTO = [
   paysMTO('mali', 'Mali', '🇲🇱', [ORANGE, WAVE], [
-    // Mali : seul le retrait Orange Money est payant (Wave : aucun frais)
+    // Mali, réception : seul le retrait Orange Money est payant (Wave : aucun frais)
     { id: 'operateur', libelle: 'Frais Orange Money', categorie: 'operateur', type: 'pourcentage', valeur: 1, base: 'envoye', moyens: ['orange'] },
-  ]),
+  ], 1), // Mali, envoi : frais opérateur à 1 % (au lieu de 1,5 %)
   paysMTO('burkina', 'Burkina Faso', '🇧🇫', [ORANGE, WAVE]),
   paysMTO('cotedivoire', "Côte d'Ivoire", '🇨🇮', [ORANGE, WAVE]),
   paysMTO('senegal', 'Sénégal', '🇸🇳', [ORANGE, WAVE]),
