@@ -57,7 +57,10 @@ describe('MTO : envoi depuis le Maroc (1 DH = 60 XOF)', () => {
     [100001, 50], [200000, 50],
     [200001, 70], [300000, 70],
     [300001, 100], [700000, 100],
-    [700001, 150], [2000000, 150],
+    [700001, 150], [1000000, 150],
+    // au-delà d'un million : 150 DH par million + le reste au barème (17/12/2026)
+    [1100000, 190], [1200000, 200], [1500000, 250], [2000000, 300],
+    [1010000, 158.33],                         // 150 + 5 % des 10 000 F restants
   ])('barème de service : %i XOF envoyés → %f DH', (xof, attendu) => {
     const r = sim('cotedivoire', 'depuisMaroc', 'XOF', xof, 'ajoute');
     expect(frais(r, 'service')).toBe(attendu);

@@ -62,7 +62,7 @@ export const BAREME_MIXX_BY_YAS = [
 
 // Frais de service MTO : les tranches se lisent en XOF (montant envoyé
 // converti), les frais sont en DH, ou 5 % pour la 1re tranche.
-// jusqua: null = « plus de 700 000 ».
+// La dernière tranche (700 001 – 1 000 000) sert de plafond par million.
 export const BAREME_SERVICE_MTO = [
   { jusqua: 15000, frais: 5, pourcentage: true },
   { jusqua: 50000, frais: 20 },
@@ -70,8 +70,11 @@ export const BAREME_SERVICE_MTO = [
   { jusqua: 200000, frais: 50 },
   { jusqua: 300000, frais: 70 },
   { jusqua: 700000, frais: 100 },
-  { jusqua: null, frais: 150 },
+  { jusqua: 1000000, frais: 150 },
 ];
+// Au-delà de 1 000 000 XOF (demande du 17/12/2026) : chaque million complet
+// coûte 150 DH, et le reste suit le barème ci-dessus (voir "cycle: true" plus bas).
+//   1 100 000 XOF = 150 + 40 = 190 DH     2 000 000 XOF = 150 + 150 = 300 DH
 
 const ORANGE = { id: 'orange', nom: 'Orange Money' };
 const WAVE = { id: 'wave', nom: 'Wave' };
@@ -96,7 +99,7 @@ function paysMTO(id, nom, drapeau, moyens, fraisReception = [], fraisOperateurEn
             aPartirDe: 0,
             taux: { unite: 'MAD', valeur: 60 },
             frais: [
-              { id: 'service', libelle: 'Frais de service MTO', categorie: 'service', type: 'bareme', bareme: BAREME_SERVICE_MTO, seuilsEn: 'recu', base: 'envoye' },
+              { id: 'service', libelle: 'Frais de service MTO', categorie: 'service', type: 'bareme', bareme: BAREME_SERVICE_MTO, cycle: true, seuilsEn: 'recu', base: 'envoye' },
               // {moyen} est remplacé par le réseau choisi : « Frais opérateur Wave »
               { id: 'operateur', libelle: 'Frais opérateur {moyen}', categorie: 'operateur', type: 'pourcentage', valeur: fraisOperateurEnvoi, base: 'recu' },
             ],
