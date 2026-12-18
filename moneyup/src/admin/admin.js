@@ -20,7 +20,7 @@ import { DEVISES } from '../config/devises.js';
 import { verifierDonnees } from '../config/verification.js';
 import { afficherPromos } from './promos.js';
 import { cheminDrapeau } from '../config/drapeaux.js';
-import { creerPays } from './nouveauPays.js';
+import { creerPays, changerTypeFrais } from './nouveauPays.js';
 import { chargerPaysDuMonde, listePaysDuMonde, nouvelAjout, formulaireAjout } from './formulairePays.js';
 
 const racine = document.querySelector('#admin');
@@ -287,6 +287,13 @@ function editeurCorridor(pays, i, sens) {
         ? `<p class="frais__nom">${esc(nomLisible)}</p>`
         : champTexte(`${cf}.libelle`, f.libelle, 'Nom affiché');
 
+      // Choix « en % » ou « grille » (frais à tranches, ex. grille de retrait Orange Money)
+      const choixType = `
+        <select class="admin-input admin-input--court" data-type-frais="${cf}" aria-label="Type de frais : ${esc(nomLisible ?? f.libelle)}">
+          <option value="pourcentage" ${f.type === 'pourcentage' ? 'selected' : ''}>En %</option>
+          <option value="bareme" ${f.type === 'bareme' ? 'selected' : ''}>Grille</option>
+        </select>`;
+
       if (f.type === 'bareme') {
         // Barème replié par défaut : moins de défilement, l'essentiel reste visible
         const ouvert = baremesOuverts.has(cf);
@@ -294,7 +301,7 @@ function editeurCorridor(pays, i, sens) {
           ordre: 1,
           html: `
           <div class="frais">
-            <div class="frais__tete"><span class="badge-cat">${badge}</span>${limite}${champNom}</div>
+            <div class="frais__tete"><span class="badge-cat">${badge}</span>${limite}${champNom}${choixType}</div>
             <details class="bareme-replie" data-replie="${cf}" ${ouvert ? 'open' : ''}>
               <summary>${ouvert ? 'Masquer' : 'Voir ou modifier'} le barème (${f.bareme.length} tranches)</summary>
               ${editeurBareme(cf, f, f.seuilsEn === 'recu' ? deviseRecu : devise, devise)}
@@ -309,6 +316,7 @@ function editeurCorridor(pays, i, sens) {
           <div class="frais__tete">
             <span class="badge-cat">${badge}</span>${limite}
             ${champNom}
+            ${choixType}
             ${champNombre(`${cf}.valeur`, f.valeur, { suffixe: '%', label: 'Pourcentage' })}
           </div>
         </div>`,
@@ -523,8 +531,23 @@ racine.addEventListener('input', (e) => {
 });
 racine.addEventListener('change', (e) => {
   if (e.target.dataset.ajout) return saisieAjout(e.target, true);
+  if (e.target.dataset.typeFrais) return basculerTypeFrais(e.target);
   if (estChoix(e.target)) surSaisie(e);
 });
+
+// « En % » <-> « Grille » sur un frais : la grille s'ouvre directement
+function basculerTypeFrais(champ) {
+  const chemin = champ.dataset.typeFrais;
+  const cles = chemin.split('.');
+  const index = Number(cles.pop());
+  const liste = lire(etat.brouillon, cles.join('.'));
+  liste[index] = changerTypeFrais(liste[index], champ.value);
+  if (champ.value === 'bareme') baremesOuverts.add(chemin);
+  etat.modifie = true;
+  const y = window.scrollY;
+  afficherEditeur();
+  window.scrollTo(0, y);
+}
 
 // Formulaire « Ajouter un pays » : les valeurs vont dans etat.ajout
 // (pas dans les tarifs tant que le pays n'est pas créé)

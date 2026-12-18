@@ -6,7 +6,7 @@
 //
 // Deux points de départ :
 //   - "simple" : une fiche vide, avec un frais de service et un frais
-//     opérateur à 0 % et des taux à saisir (le site refuse d'enregistrer
+//     par réseau mobile, à 0 %, et des taux à saisir (le site refuse d'enregistrer
 //     tant qu'ils sont vides : impossible d'oublier un taux).
 //   - un pays existant du même service : on recopie ses taux et ses frais.
 // Le pays est TOUJOURS créé masqué : l'admin le rend visible quand il est prêt.
@@ -74,7 +74,11 @@ export function creerPays(form, paysExistants, nomReseau = 'MoneyUp') {
 function ficheSimple(base, moyens, unite, nomReseau) {
   // MoneyUp : catégorie « moneyup » (indispensable pour les codes promo)
   const categorieService = base.reseau === 'moneyup' ? 'moneyup' : 'service';
-  const nomOperateur = moyens.length ? 'Frais opérateur {moyen}' : 'Frais opérateur';
+  // Un frais opérateur PAR réseau mobile (ex. grille Orange Money ≠ grille MVola),
+  // chacun limité à son réseau. Sans réseau : un seul frais opérateur.
+  const operateurs = (baseFrais) => (moyens.length
+    ? moyens.map((m) => ({ id: `operateur-${m.id}`, libelle: `Frais ${m.nom}`, categorie: 'operateur', type: 'pourcentage', valeur: 0, base: baseFrais, moyens: [m.id] }))
+    : [{ id: 'operateur', libelle: 'Frais opérateur', categorie: 'operateur', type: 'pourcentage', valeur: 0, base: baseFrais }]);
   const corridor = (fraisCorridor) => ({
     actif: true,
     ...(moyens.length ? { moyens } : {}),
@@ -86,14 +90,23 @@ function ficheSimple(base, moyens, unite, nomReseau) {
     corridors: {
       depuisMaroc: corridor([
         { id: 'service', libelle: `Frais de service ${nomReseau}`, categorie: categorieService, type: 'pourcentage', valeur: 0, base: 'envoye' },
-        { id: 'operateur', libelle: nomOperateur, categorie: 'operateur', type: 'pourcentage', valeur: 0, base: 'recu' },
+        ...operateurs('recu'),
       ]),
       versMaroc: corridor([
         { id: 'service', libelle: `Frais de service ${nomReseau}`, categorie: categorieService, type: 'pourcentage', valeur: 0, base: 'envoye' },
-        { id: 'operateur', libelle: nomOperateur, categorie: 'operateur', type: 'pourcentage', valeur: 0, base: 'envoye' },
+        ...operateurs('envoye'),
       ]),
     },
   };
+}
+
+// Passage d'un frais « en % » à « grille » (barème à tranches) et inversement.
+// La grille démarre avec une ligne « et plus » à 0 : l'admin ajoute ses tranches.
+export function changerTypeFrais(frais, type) {
+  if (type === frais.type) return frais;
+  const { valeur: _v, bareme: _b, cycle: _c, ...commun } = frais;
+  if (type === 'bareme') return { ...commun, type: 'bareme', bareme: [{ jusqua: null, frais: 0 }], cycle: false };
+  return { ...commun, type: 'pourcentage', valeur: 0 };
 }
 
 function depuisModele(base, modele, moyens, unite) {
