@@ -22,7 +22,9 @@ describe('MTO : frais de service au-delà de 1 000 000 FCFA', () => {
     [2000000, 300],  // 150 + 150
     // limites
     [1000000, 150],  // un million pile : une seule fois 150
-    [700001, 150],
+    [600000, 100],   // seuil à 600 000 (17/12/2026)
+    [600001, 150],
+    [700000, 150],
     [2500000, 400],  // 150 + 150 + 100 (500 000)
     [3000000, 450],  // 3 × 150
     [1050000, 170],  // 150 + 20 (50 000)
@@ -39,7 +41,7 @@ describe('MTO : frais de service au-delà de 1 000 000 FCFA', () => {
     expect(serviceMTO(6000)).toBe(5);       // 5 % de 100 DH
     expect(serviceMTO(15001)).toBe(20);
     expect(serviceMTO(60000)).toBe(40);
-    expect(serviceMTO(700000)).toBe(100);
+    expect(serviceMTO(600000)).toBe(100);
   });
 });
 

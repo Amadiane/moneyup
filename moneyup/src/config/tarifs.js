@@ -62,14 +62,14 @@ export const BAREME_MIXX_BY_YAS = [
 
 // Frais de service MTO : les tranches se lisent en XOF (montant envoyé
 // converti), les frais sont en DH, ou 5 % pour la 1re tranche.
-// La dernière tranche (700 001 – 1 000 000) sert de plafond par million.
+// La dernière tranche (600 001 – 1 000 000) sert de plafond par million.
 export const BAREME_SERVICE_MTO = [
   { jusqua: 15000, frais: 5, pourcentage: true },
   { jusqua: 50000, frais: 20 },
   { jusqua: 100000, frais: 40 },
   { jusqua: 200000, frais: 50 },
   { jusqua: 300000, frais: 70 },
-  { jusqua: 700000, frais: 100 },
+  { jusqua: 600000, frais: 100 },   // seuil passé de 700 000 à 600 000 (17/12/2026)
   { jusqua: 1000000, frais: 150 },
 ];
 // Au-delà de 1 000 000 XOF (demande du 17/12/2026) : chaque million complet
