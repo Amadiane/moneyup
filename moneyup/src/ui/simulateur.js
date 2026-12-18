@@ -11,6 +11,7 @@ import { simuler } from '../engine/simulateur.js';
 import { formatMontant, libelleDevise, texteTaux } from './format.js';
 import { construireMessage, lienWhatsApp, numeroWhatsApp } from './whatsapp.js';
 import { verifierCodePromo } from '../config/promo.js';
+import { cheminDrapeau } from '../config/drapeaux.js';
 
 // ---- petits morceaux de HTML réutilisables ----
 
@@ -18,8 +19,9 @@ import { verifierCodePromo } from '../config/promo.js';
 const esc = (v) =>
   String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-const drapeau = (fichier, alt = '') =>
-  `<img class="drapeau" src="/drapeaux/${fichier}.svg" alt="${alt}" width="24" height="16" />`;
+// Drapeau d'un pays : dessin du projet, ou flag-icons pour un pays ajouté dans l'admin
+const drapeau = (pays, alt = '') =>
+  `<img class="drapeau" src="${cheminDrapeau(pays)}" alt="${alt}" width="24" height="16" />`;
 
 
 function bouton(champ, valeur, actif, contenu, desactive = false) {
@@ -151,7 +153,7 @@ export function monterSimulateur(conteneur, config) {
       .join('');
 
     $('#choix-pays').innerHTML = paysDuReseau()
-      .map((pays) => bouton('paysId', pays.id, pays.id === etat.paysId, `${drapeau(pays.id)}<span>${pays.nom}</span>`))
+      .map((pays) => bouton('paysId', pays.id, pays.id === etat.paysId, `${drapeau(pays)}<span>${esc(pays.nom)}</span>`))
       .join('');
 
     $('#choix-sens').innerHTML =

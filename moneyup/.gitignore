@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Drapeaux copiés automatiquement depuis flag-icons (scripts/copier-drapeaux.js)
+public/drapeaux-iso

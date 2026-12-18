@@ -6,6 +6,8 @@
 // Renvoie une liste de messages (vide = tout est bon).
 // =========================================================
 
+import { DEVISES } from './devises.js';
+
 const estNombre = (v) => typeof v === 'number' && Number.isFinite(v);
 
 export function verifierDonnees(donnees) {
@@ -27,6 +29,23 @@ export function verifierDonnees(donnees) {
 
   if (!donnees.pays?.some((pays) => pays.actif)) {
     erreurs.push('Au moins un pays doit rester actif.');
+  }
+
+  // Devises ajoutées depuis l'admin (ex. MGA pour Madagascar)
+  for (const [code, d] of Object.entries(donnees.devises ?? {})) {
+    if (!/^[A-Z]{3}$/.test(code)) erreurs.push(`Devise « ${code} » : le code doit faire 3 lettres majuscules (ex. MGA).`);
+    if (!d?.nom?.trim()) erreurs.push(`Devise ${code} : indiquez son nom (ex. Ariary malgache).`);
+    if (![0, 1, 2, 3].includes(d?.decimales)) erreurs.push(`Devise ${code} : le nombre de décimales doit être 0, 1, 2 ou 3.`);
+  }
+  const devisesConnues = { ...DEVISES, ...(donnees.devises ?? {}) };
+
+  // Pays : un nom, pas de doublon, une devise connue
+  const ids = new Set();
+  for (const pays of donnees.pays ?? []) {
+    if (!pays.nom?.trim()) erreurs.push('Un pays n’a pas de nom.');
+    if (ids.has(pays.id)) erreurs.push(`Le pays « ${pays.nom} » existe en double.`);
+    ids.add(pays.id);
+    if (!devisesConnues[pays.devise]) erreurs.push(`${pays.nom} : la devise « ${pays.devise} » est inconnue.`);
   }
 
   for (const pays of donnees.pays ?? []) {

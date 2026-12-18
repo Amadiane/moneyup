@@ -19,6 +19,9 @@ import { supabase } from '../config/supabase.js';
 import { DEVISES } from '../config/devises.js';
 import { verifierDonnees } from '../config/verification.js';
 import { afficherPromos } from './promos.js';
+import { cheminDrapeau } from '../config/drapeaux.js';
+import { creerPays } from './nouveauPays.js';
+import { chargerPaysDuMonde, listePaysDuMonde, nouvelAjout, formulaireAjout } from './formulairePays.js';
 
 const racine = document.querySelector('#admin');
 
@@ -78,7 +81,11 @@ const etat = {
   modifie: false,
   annonce: null,    // message affiché sous la barre ({ type, texte })
   onglet: lireOnglet(), // service affiché : 'moneyup' ou 'mto'
+  ajout: null,      // formulaire « Ajouter un pays » ouvert (voir formulairePays.js)
 };
+
+// Devises du code + devises ajoutées depuis l'admin (ex. MGA)
+const devisesConnues = () => ({ ...DEVISES, ...(etat.brouillon?.devises ?? {}) });
 
 // Le service choisi est retenu pendant la visite (rechargement de page compris)
 function lireOnglet() {
@@ -355,11 +362,15 @@ function afficherEditeur() {
 
   const reseaux = d.reseaux ?? [{ id: 'moneyup', nom: 'MoneyUp', logo: '/logo-moneyup.jpg' }];
   const carte = (pays, i) => `
-    <section class="carte pays-admin ${pays.actif ? '' : 'is-inactif'}">
+    <section class="carte pays-admin ${pays.actif ? '' : 'is-inactif'}" id="fiche-${esc(pays.id)}">
       <div class="pays-admin__tete">
-        <h2><img class="drapeau" src="/drapeaux/${pays.id}.svg" alt="" width="30" height="20" /> ${esc(pays.nom)}
-          <small>${pays.devise} · ${DEVISES[pays.devise]?.nom ?? ''}</small></h2>
-        ${interrupteur(`pays.${i}.actif`, pays.actif, 'Pays visible sur le simulateur')}
+        <h2><img class="drapeau" src="${cheminDrapeau(pays)}" alt="" width="30" height="20" /> ${esc(pays.nom)}
+          <small>${pays.devise} · ${esc(devisesConnues()[pays.devise]?.nom ?? '')}</small>
+          ${pays.actif ? '' : '<span class="badge-masque">Masqué</span>'}</h2>
+        <span class="pays-admin__actions">
+          ${interrupteur(`pays.${i}.actif`, pays.actif, 'Pays visible sur le simulateur')}
+          <button type="button" class="btn-lien btn-lien--danger" data-action="supprimer-pays" data-index="${i}">Supprimer ce pays</button>
+        </span>
       </div>
       <div class="corridors">
         ${editeurCorridor(pays, i, 'depuisMaroc')}
@@ -439,7 +450,11 @@ function afficherEditeur() {
 
     ${parametres}
 
-    <h2 class="titre-reseau"><img src="${r.logo}" alt="" class="titre-reseau__logo" /> Pays ${esc(r.nom)}</h2>
+    <h2 class="titre-reseau"><img src="${r.logo}" alt="" class="titre-reseau__logo" /> Pays ${esc(r.nom)}
+      ${etat.ajout?.reseau === r.id ? '' : `<button type="button" class="btn-principal btn-ajout-pays" data-action="ouvrir-ajout">+ Ajouter un pays</button>`}</h2>
+    ${etat.ajout?.reseau === r.id
+      ? formulaireAjout(etat.ajout, { devises: devisesConnues(), modeles: d.pays.filter(duReseau), reseau: r })
+      : ''}
     ${cartes || '<p class="aide">Aucun pays pour ce service.</p>'}`, true);
 
   mettreAJourBarre();
@@ -502,8 +517,40 @@ function surSaisie(e) {
 // "input" pour les champs texte (à chaque frappe),
 // "change" pour les cases à cocher et les listes déroulantes.
 const estChoix = (el) => el.type === 'checkbox' || el.tagName === 'SELECT';
-racine.addEventListener('input', (e) => { if (!estChoix(e.target)) surSaisie(e); });
-racine.addEventListener('change', (e) => { if (estChoix(e.target)) surSaisie(e); });
+racine.addEventListener('input', (e) => {
+  if (e.target.dataset.ajout) return saisieAjout(e.target, false);
+  if (!estChoix(e.target)) surSaisie(e);
+});
+racine.addEventListener('change', (e) => {
+  if (e.target.dataset.ajout) return saisieAjout(e.target, true);
+  if (estChoix(e.target)) surSaisie(e);
+});
+
+// Formulaire « Ajouter un pays » : les valeurs vont dans etat.ajout
+// (pas dans les tarifs tant que le pays n'est pas créé)
+function saisieAjout(champ, changement) {
+  if (!etat.ajout) return;
+  const [cle, sousCle] = champ.dataset.ajout.split('.');
+  if (sousCle) etat.ajout[cle][sousCle] = champ.value;
+  else etat.ajout[cle] = champ.value;
+  // L'admin corrige : l'ancien message d'erreur du formulaire disparaît
+  if (etat.ajout.erreur) {
+    etat.ajout.erreur = '';
+    racine.querySelector('#formulaire-ajout .erreur')?.remove();
+  }
+
+  // Choix d'un pays : son nom français remplit « Nom affiché » (modifiable)
+  if (cle === 'iso') {
+    const choisi = listePaysDuMonde().find((p) => p.code === champ.value);
+    if (choisi) etat.ajout.nom = choisi.nom;
+  }
+  // Les listes changent ce qui s'affiche dans le formulaire : on le redessine
+  if (changement && champ.tagName === 'SELECT') {
+    const y = window.scrollY;
+    afficherEditeur();
+    window.scrollTo(0, y);
+  }
+}
 
 // Ouverture / fermeture d'un barème replié ("toggle" ne remonte pas : capture)
 racine.addEventListener('toggle', (e) => {
@@ -530,6 +577,37 @@ racine.addEventListener('click', async (e) => {
 
   // Ajout / suppression de lignes
   const action = cible.dataset.action;
+
+  // ---- Ajouter / supprimer un pays
+  if (action === 'ouvrir-ajout') {
+    await chargerPaysDuMonde();
+    etat.ajout = nouvelAjout(etat.onglet);
+    afficherEditeur();
+    racine.querySelector('#formulaire-ajout')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    return;
+  }
+  if (action === 'fermer-ajout') {
+    etat.ajout = null;
+    afficherEditeur();
+    return;
+  }
+  if (action === 'creer-pays') {
+    creerPaysDepuisFormulaire();
+    return;
+  }
+  if (action === 'supprimer-pays') {
+    const index = Number(cible.dataset.index);
+    const pays = etat.brouillon.pays[index];
+    if (!pays || !confirm(`Supprimer ${pays.nom} ? Il disparaîtra du simulateur après « Enregistrer ».\n(Avant d'enregistrer, « Annuler les modifications » le fait revenir.)`)) return;
+    etat.brouillon.pays.splice(index, 1);
+    etat.modifie = true;
+    annoncer('info', `${pays.nom} supprimé. Cliquez sur « Enregistrer » pour confirmer.`);
+    const y = window.scrollY;
+    afficherEditeur();
+    window.scrollTo(0, y);
+    return;
+  }
+
   if (action) {
     const chemin = cible.dataset.chemin;
     if (action === 'supprimer') {
@@ -596,6 +674,47 @@ racine.addEventListener('click', async (e) => {
 
   if (cible.id === 'enregistrer') await enregistrer(cible);
 });
+
+// =========================================================
+// CRÉATION D'UN PAYS (bouton « Créer le pays »)
+// =========================================================
+function creerPaysDepuisFormulaire() {
+  const a = etat.ajout;
+  const reseau = (etat.brouillon.reseaux ?? []).find((x) => x.id === a.reseau) ?? { id: a.reseau, nom: 'MoneyUp' };
+  const refuser = (message) => {
+    a.erreur = message;
+    afficherEditeur();
+    racine.querySelector('#formulaire-ajout')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  if (!a.nom.trim()) return refuser('Choisissez un pays (ou saisissez son nom).');
+  const doublon = etat.brouillon.pays.find((p) =>
+    (p.reseau ?? 'moneyup') === a.reseau && (p.nom.trim().toLowerCase() === a.nom.trim().toLowerCase() || (a.iso && p.iso === a.iso)));
+  if (doublon) return refuser(`${doublon.nom} existe déjà dans ${reseau.nom}.`);
+  if (!a.devise) return refuser('Choisissez la devise du pays.');
+
+  let devise = a.devise;
+  if (devise === '__nouvelle') {
+    const n = a.nouvelleDevise;
+    const code = n.code.trim().toUpperCase();
+    if (!/^[A-Z]{3}$/.test(code)) return refuser('Le code de la devise doit faire 3 lettres (ex. MGA).');
+    if (devisesConnues()[code]) return refuser(`La devise ${code} existe déjà : choisissez-la dans la liste.`);
+    if (!n.nom.trim()) return refuser('Indiquez le nom de la devise (ex. Ariary malgache).');
+    etat.brouillon.devises = {
+      ...(etat.brouillon.devises ?? {}),
+      [code]: { code, nom: n.nom.trim(), symbole: n.symbole.trim() || code, decimales: Number(n.decimales) },
+    };
+    devise = code;
+  }
+
+  const pays = creerPays({ ...a, devise }, etat.brouillon.pays, reseau.nom);
+  etat.brouillon.pays.push(pays);
+  etat.ajout = null;
+  etat.modifie = true;
+  annoncer('info', `${pays.nom} ajouté (masqué). Saisissez ses taux et ses frais, cliquez sur « Enregistrer », puis cochez « Pays visible sur le simulateur » et enregistrez de nouveau.`);
+  afficherEditeur();
+  racine.querySelector(`#fiche-${CSS.escape(pays.id)}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
 
 // =========================================================
 // 4. ENREGISTREMENT

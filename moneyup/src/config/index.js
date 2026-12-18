@@ -37,7 +37,8 @@ export async function chargerConfig() {
   // structuredClone = copie profonde, pour que personne ne modifie
   // les données d'origine par accident.
   return structuredClone({
-    devises: DEVISES,
+    // Devises du code + celles ajoutées depuis l'admin (ex. MGA pour Madagascar)
+    devises: { ...DEVISES, ...(enLigne?.devises ?? {}) },
     pays: pays.filter((p) => p.actif),
     reseaux: enLigne?.reseaux ?? RESEAUX,
     parametres,
